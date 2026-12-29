@@ -15,7 +15,7 @@ check("G6 同じ状態が 0.5 秒続いたら言う", a.next(0, "left") === null
 a.spoke(600, "left", 1000);
 check("G7 言っている間は黙り、同じことは 4 秒空ける", a.next(900, "up") === null && a.next(1600, "up") === null && a.next(2000, "up") === "up" && (a.next(2100, "left"), a.next(3000, "left") === null) && a.next(4700, "left") === "left");
 const phrases = JSON.parse(fs.readFileSync(new URL("./voice/phrases.json", import.meta.url), "utf8"));
-const keys = ["start_L", "noface", "left", "right", "up", "down", "near", "far", "open", "still", "cut", "done_L", "done_all"];
+const keys = ["start_L", "noface", "left", "right", "up", "down", "near", "far", "open", "still", "cut", "retry", "done_L", "done_all"];
 check("G8 案内の言葉と音声ファイルが、すべてそろっている", keys.every((k) => phrases[k] && fs.statSync(new URL("./voice/" + k + ".wav", import.meta.url)).size > 20000));
 console.log(ng ? "\n失敗: " + ng : "\nすべて OK");
 process.exit(ng ? 1 : 0);

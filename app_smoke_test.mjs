@@ -106,11 +106,11 @@ try {
   check("T24 目の端が切れていたら、残さずに、声で知らせて撮り直す", await heard("cut", 9000) && (await st()).eyes.L === null && (await st()).side === "L", JSON.stringify([await st(), await said()]));
   await forget();
   const got = await until(`!!window.__eye().eyes.L`, 9000);
-  check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && !(await st()).contour.cut && Math.abs((await st()).eyes.L - 420) <= 4, JSON.stringify([await st(), await said()]));
-  const size = await ev(`[document.getElementById("rawL").width, document.getElementById("rawL").height]`);
-  check("T20 切り取る範囲は、目の横幅の約 2.4 倍(目全体に余白がある)", Math.abs(size[0] - 1008) <= 8 && Math.abs(size[1] - 588) <= 8, JSON.stringify(size));
-  const c = (await st()).contour, d = (p, x, y) => Math.hypot(p.x - x, p.y - y);
-  check("T21 輪郭を重ねた画像に、目尻・目頭と黒目、瞳が、描いた位置に出る", !!c && c.points.length === 16 && Math.min(d(c.outer, 294, 294), d(c.inner, 294, 294)) <= 24 && Math.min(d(c.outer, 714, 294), d(c.inner, 714, 294)) <= 24 && d(c.iris, 504, 294) <= 10 && Math.abs(c.iris.r - 100) <= 10 && !!c.pupil && Math.abs(c.pupil.r - 40) <= 8, JSON.stringify(c));
+  check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && !(await st()).contour.cut && Math.abs((await st()).eyes.L - 420) <= 14, JSON.stringify([await st(), await said()]));
+  const size = await ev(`[document.getElementById("rawL").width, document.getElementById("rawL").height]`), c = (await st()).contour, d = (p, x, y) => Math.hypot(p.x - x, p.y - y);
+  const left = c && (c.outer.x < c.inner.x ? c.outer : c.inner), right = c && (c.outer.x < c.inner.x ? c.inner : c.outer);
+  check("T20 撮った画像は、目尻と目頭が左右の 1/6 と 5/6 の同じ高さになる", !!c && Math.abs(size[0] - 630) <= 40 && d(left, size[0] / 6, size[1] / 2) <= 1.5 && d(right, (size[0] * 5) / 6, size[1] / 2) <= 1.5, JSON.stringify([size, left, right]));
+  check("T21 重ねた線の黒目と瞳が、描いた大きさで真ん中に出る", !!c && c.points.length === 16 && d(c.iris, size[0] / 2, size[1] / 2) <= 14 && Math.abs(c.iris.r - 100) <= 10 && !!c.pupil && Math.abs(c.pupil.r - 40) <= 8, JSON.stringify([size, c]));
   check("T9 案内を言い終わるまで、右目は撮らない", (await st()).side === "R" && (await st()).eyes.R === null);
   check("T10 続けて右目も撮れて、終わりの案内(カメラは撮り直しに備えて動いたまま)", await until(`!!window.__eye().eyes.R`, 15000) && await heard("done_all") && (await st()).camera && await ev(`document.getElementById("camera").hidden && !document.getElementById("retry").hidden && !document.getElementById("eyeR").hidden`), JSON.stringify([await st(), await said()]));
   check("T11 スマホの幅で、横にはみ出さない", await ev(`document.documentElement.scrollWidth <= window.innerWidth`));
@@ -121,7 +121,16 @@ try {
   const tracks = await ev("window.__tracks.length");
   await scene({ noface: true }); await forget();
   await click("retry");
+  const built = (await st()).built;
   check("T13 撮り直しは、カメラを開き直さずに左目から、声で案内", await heard("start_L", 3000) && (await st()).side === "L" && (await st()).eyes.L === null && (await ev("window.__tracks.length")) === tracks, JSON.stringify(await st()));
+
+  // 撮り直しでも、もう一度撮れる。顔を探す部品は作り直す
+  await scene({ noface: false, open: 0.5 });
+  check("T26 撮り直しでは顔を探す部品を作り直して、もう一度撮れる", await until(`!!window.__eye().eyes.L`, 15000) && built > 1, JSON.stringify([built, await st()]));
+  await open("?fake=1");
+  await click("start");
+  const before = (await st()).built;
+  check("T27 顔が長く見つからない時は、顔を探す部品を作り直す", await until(`window.__eye().built > ${before}`, 20000), JSON.stringify([before, await st()]));
 
   // 近づけて顔が消える: 目を追い、目のモデルと比べられていなくても(閉じ気味だったので)撮れる
   await open("?fake=1&iris=1");
