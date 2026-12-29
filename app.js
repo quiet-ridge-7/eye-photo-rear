@@ -6,9 +6,10 @@ import { rearCameras, isUltra } from "./check.mjs";
 import { where, misplaced, createAnnouncer } from "./guide.mjs";
 import { refine } from "./contour.mjs";
 
-export const VERSION = "R5";
+export const VERSION = "R6";
 // ★ 仮の値(実機で調整する)。接写なので、内側カメラより近くまで寄ってもらう
-const RULE = { ...JUDGE, minWidth: 0.18, near: 0.28, move: 0.15, waitNearMs: 700, waitFarMs: 2500, sharp: 0.9 };
+const RULE = { ...JUDGE, minWidth: 0.18, near: 0.28, move: 0.15, waitNearMs: 700, waitFarMs: 2500, sharp: 0.9, open: 0.45 };
+const CUT_RETRIES = 2;   // 目の端が切れた時に撮り直す回数。それでも切れる時は、切れていると書いて残す
 const SAME = { width: 1, open: 0, x: 0, y: 0 };   // 目のモデルを顔の点と比べられなかった時は、そのまま使う
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +30,7 @@ lctx.imageSmoothingQuality = lmctx.imageSmoothingQuality = "high";
 const ORDER = ["L", "R"], NAME = { L: "左目", R: "右目" }, FILE = { L: "left", R: "right" };
 const STALL_MS = 2500, IDLE_OFF_MS = 90000, ANALYZE_MAX = 640, FACE_RETRY_MS = 500, TRACK_MS = 100, TRACK_BOX = 2.5, TEMPLATE_MS = 150, CALIB_MS = 1000, CALIB_OPEN = 0.2;
 
-const cam = { session: 0, side: "L", stream: null, lens: null, lenses: [], model: null, judge: createJudge(RULE), smooth: null, follow: null, best: null, ticks: [], cost: 0, frames: 0, shown: 0, seenShown: 0, shownAt: 0, at: -1, movedAt: 0, stalls: 0, faceAt: 0, lost: false, trackAt: 0, smallAt: -1, idle: false, offTimer: 0, busy: false, waitUntil: 0, iris: null, irisError: "", fix: null, fixAt: 0, raw: null, started: false };
+const cam = { session: 0, side: "L", stream: null, lens: null, lenses: [], model: null, judge: createJudge(RULE), smooth: null, follow: null, best: null, cuts: 0, ticks: [], cost: 0, frames: 0, shown: 0, seenShown: 0, shownAt: 0, at: -1, movedAt: 0, stalls: 0, faceAt: 0, lost: false, trackAt: 0, smallAt: -1, idle: false, offTimer: 0, busy: false, waitUntil: 0, iris: null, irisError: "", fix: null, fixAt: 0, raw: null, started: false };
 const eyes = { L: null, R: null };
 const nextSide = () => ORDER.find((s) => !eyes[s]) || null;
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
@@ -149,7 +150,7 @@ function loadIris() {
 }
 // まだ撮っていない目から撮り始める状態にする
 function fresh() {
-  Object.assign(cam, { side: nextSide() || "L", smooth: null, follow: null, best: null, busy: false, at: -1, waitUntil: 0, fix: null, fixAt: 0, raw: null, faceAt: 0, lost: false, trackAt: 0, smallAt: -1, idle: false });
+  Object.assign(cam, { side: nextSide() || "L", smooth: null, follow: null, best: null, cuts: 0, busy: false, at: -1, waitUntil: 0, fix: null, fixAt: 0, raw: null, faceAt: 0, lost: false, trackAt: 0, smallAt: -1, idle: false });
   copy = null;
   cam.judge.reset();
   announcer.reset();
@@ -377,7 +378,7 @@ function drawContour(side) {
     dot(circle, line * 1.4, color);
   }
   $("shape" + side).textContent = "目尻〜目頭: " + Math.round(size) + " 画素 / 黒目の直径: " + (c.iris ? Math.round(2 * c.iris.r) + " 画素" : "出せません")
-    + " / 瞳の直径: " + (c.pupil ? Math.round(2 * c.pupil.r) + " 画素" : "見分けられません") + (c.fitted ? "" : "(目の端が画像の外です)");
+    + " / 瞳の直径: " + (c.pupil ? Math.round(2 * c.pupil.r) + " 画素" : "見分けられません") + (c.cut ? "(目の端が切れています)" : "");
 }
 function capture() {
   const best = cam.best, side = cam.side, session = cam.session;
@@ -395,6 +396,15 @@ function capture() {
       if (session !== cam.session) return;
       const contour = outlineOf(out, seed);
       cam.busy = false;
+      if (window.__CUT_FAKE__ > 0 && contour) { window.__CUT_FAKE__--; contour.cut = true; }   // 試験用
+      if (contour?.cut && cam.cuts < CUT_RETRIES) {   // 目の端が切れていたら、残さずに撮り直す
+        cam.cuts++;
+        cam.judge.reset();
+        say("sub", sound.phrases.cut);
+        intro("cut");
+        $("barFill").style.width = "0";
+        return;
+      }
       done(side, { canvas: out, width: best.width, open: best.open, contour });
     }, 0);
   }, 250);   // シャッターの音を鳴らしてから
@@ -405,7 +415,7 @@ function done(side, made) {
   showEye(side);
   const next = nextSide();
   if (next) {
-    Object.assign(cam, { side: next, smooth: null, follow: null, best: null, fix: null, raw: null });
+    Object.assign(cam, { side: next, smooth: null, follow: null, best: null, cuts: 0, fix: null, raw: null });
     cam.judge.reset();
     say("guide", NAME[side] + "を撮りました。次は" + NAME[next]);
     say("sub", sound.phrases["done_" + side]);

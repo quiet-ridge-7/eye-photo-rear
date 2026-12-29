@@ -52,6 +52,13 @@ for (const [name, options] of [["まっすぐな目", {}], ["反対の目(目尻
 }
 const half = eye(), h = refine(half.rgba, W, H, half.model, null, { ...FIT, work: 300 });
 check("半分に縮めて調べても、同じように合う", Math.max(far(h.outer, half.points[0]), far(h.inner, half.points[8])) <= 18 && far(h.iris, half.iris) <= 7 && Math.abs(h.iris.r - half.iris.r) <= 7 && !!h.pupil && Math.abs(h.pupil.r - half.pupil.r) <= 7, JSON.stringify([h.outer, h.inner, h.iris, h.pupil]));
+const crop = (rgba, x0, x1) => { const out = new Uint8ClampedArray((x1 - x0) * H * 4); for (let y = 0; y < H; y++) out.set(rgba.subarray((y * W + x0) * 4, (y * W + x1) * 4), y * (x1 - x0) * 4); return out; };
+for (const [name, x0, x1] of [["左の端", 420, 1400], ["右の端", 0, 980]]) {
+  const t = eye(), c = refine(crop(t.rgba, x0, x1), x1 - x0, H, t.model.map((p) => ({ x: p.x - x0, y: p.y })));
+  check(name + "が画像の外にある時は、切れていると分かる", !!c && c.cut, JSON.stringify(c && [c.outer, c.inner]));
+}
+const whole = eye();
+check("目が全部入っている時は、切れているとしない", refine(whole.rgba, W, H, whole.model).cut === false);
 const none = eye({ plain: true }), r = refine(none.rgba, W, H, none.model);
 check("瞳が黒目と見分けられない時は、瞳を出さない", r.pupil === null && !!r.iris, JSON.stringify(r.pupil));
 console.log(ng ? "\n失敗: " + ng : "\nすべて OK");

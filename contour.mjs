@@ -3,7 +3,8 @@
 // 16点の順: 0 = 目の端、1〜7 = 下まぶた、8 = 反対の端、9〜15 = 上まぶた
 export const FIT = {
   work: 460,               // 画像の横幅がこの画素ぐらいになるように縮めて調べる(ざらつきも減る)
-  iris: [0.065, 0.27],     // 黒目の半径の範囲(画像の横幅の何倍か)
+  iris: [0.055, 0.27],     // 黒目の半径の範囲(画像の横幅の何倍か)
+  edge: 0.02,              // 目の端が、画像の端からこの割合より近ければ「切れている」
   pupil: [0.13, 0.5],      // 瞳の半径の範囲(黒目の半径の何倍か)
   pupilMin: 6,             // 瞳の縁の明るさの差がこれ未満なら、見分けられないとする
   dark: 0.66,              // 目頭・目尻の判定: 周りの皮膚の明るさの、この割合より暗い所は目の中
@@ -196,15 +197,15 @@ export function refine(rgba, w, h, outline, irisPoints = null, opt = FIT) {
       if (prev > 0 && open <= 0) { cross = u - side + side * (prev / (prev - open)); break; }
       prev = open;
     }
-    const limit = cross ?? uv(seed).u;
+    const limit = cross ?? side * 4 * R, fallback = cross ?? uv(seed).u;
     let last = null, missed = 0, cut = false;
     for (let u = side * 1.2 * R; Math.abs(u) <= Math.abs(limit); u += side) {
       const got = darkest(u);
       if (got === null) { cut = true; break; }   // 画像の外まで目が続いている
       if (got.ratio < opt.dark) { last = { u, v: got.v }; missed = 0; } else if (++missed > 0.18 * R) break;
     }
-    const meet = { u: limit, v: (lower.parabola(limit) + upper.parabola(limit)) / 2, fitted: cross !== null };
-    if (cut) return { ...meet, fitted: false };
+    const meet = { u: fallback, v: (lower.parabola(fallback) + upper.parabola(fallback)) / 2, fitted: cross !== null };
+    if (cut) return { ...meet, fitted: false, cut: true };
     return last && Math.abs(limit - last.u) > 0.12 * R ? { ...last, fitted: true } : meet;
   };
   const west = corner(-1, left), east = corner(1, right);
@@ -239,5 +240,7 @@ export function refine(rgba, w, h, outline, irisPoints = null, opt = FIT) {
 
   const circle = (c) => ({ ...toFull(c), r: c.r * k });
   const full = points.map(toFull);
-  return { points: full, outer: full[0], inner: full[8], fitted: west.fitted && east.fitted, iris: circle(iris), pupil: pupil ? circle(pupil) : null };
+  const near = (p) => p.x < opt.edge * w || p.x > (1 - opt.edge) * w || p.y < opt.edge * w || p.y > h - opt.edge * w;
+  const cut = !!(west.cut || east.cut) || near(full[0]) || near(full[8]);
+  return { points: full, outer: full[0], inner: full[8], fitted: west.fitted && east.fitted, cut, iris: circle(iris), pupil: pupil ? circle(pupil) : null };
 }

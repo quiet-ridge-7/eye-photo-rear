@@ -42,7 +42,7 @@ try {
   await send("Runtime.enable"); await send("Page.enable"); await send("Network.enable"); await send("Log.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `
-    window.__scene = { cx: 720, cy: 960, w: 420, open: 0.3, zoom: 1, noface: true }; window.__tracks = [];
+    window.__scene = { cx: 720, cy: 960, w: 420, open: 0.5, zoom: 1, noface: true }; window.__tracks = [];
     const devices = [["front", "前面カメラ"], ["wide", "背面カメラ"], ["ultra", "背面超広角カメラ"]];
     navigator.mediaDevices.enumerateDevices = async () => devices.map(([deviceId, label]) => ({ kind: "videoinput", deviceId, label: window.__tracks.length ? label : "" }));
     navigator.mediaDevices.getUserMedia = async (c) => {
@@ -52,8 +52,8 @@ try {
         g.translate(s.cx, s.cy); g.scale(s.zoom, s.zoom);
         for (const [dx, dy, r, col] of [[-190, 70, 30, "#5a3b30"], [140, 110, 22, "#7a5040"], [-80, -150, 18, "#402820"], [210, -60, 28, "#8a6050"], [40, 160, 16, "#503028"]]) { g.fillStyle = col; g.beginPath(); g.arc(dx, dy, r, 0, 7); g.fill(); }
         const hw = s.w / 2, hh = s.open * s.w / 2, lids = () => { g.beginPath(); g.moveTo(-hw, 0); g.quadraticCurveTo(0, -2 * hh, hw, 0); g.quadraticCurveTo(0, 2 * hh, -hw, 0); g.closePath(); };
-        g.save(); lids(); g.fillStyle = "#e6ded8"; g.fill(); g.clip(); g.fillStyle = "#ff0000"; g.beginPath(); g.arc(0, 0, 70, 0, 7); g.fill(); g.fillStyle = "#000"; g.beginPath(); g.arc(0, 0, 28, 0, 7); g.fill(); g.restore();
-        lids(); g.lineWidth = 6; g.strokeStyle = "#46281e"; g.stroke(); g.fillStyle = "#000"; for (let i = -190; i <= 190; i += 16) g.fillRect(i, -100, 6, 28); };
+        g.save(); lids(); g.fillStyle = "#e6ded8"; g.fill(); g.clip(); g.fillStyle = "#ff0000"; g.beginPath(); g.arc(0, 0, 100, 0, 7); g.fill(); g.fillStyle = "#000"; g.beginPath(); g.arc(0, 0, 40, 0, 7); g.fill(); g.restore();
+        lids(); g.lineWidth = 6; g.strokeStyle = "#46281e"; g.stroke(); g.fillStyle = "#000"; for (let i = -190; i <= 190; i += 16) g.fillRect(i, -160, 6, 28); };
       draw(); setInterval(draw, 40); const s = k.captureStream(25); window.__tracks.push(...s.getTracks()); return s; };
     if (location.search.includes("fake")) window.__FACE_FAKE__ = { detectForVideo() {
       const s = window.__scene; if (s.noface) return { faceLandmarks: [] };
@@ -89,23 +89,28 @@ try {
   check("T3 「はじめる」で、左目に向ける案内を声で言う", await heard("start_L"), await said());
 
   for (const [name, o, key] of [["絵の右にある目は「左に」", { cx: 1150, cy: 960 }, "left"], ["左にある目は「右に」", { cx: 290, cy: 960 }, "right"], ["下にある目は「下に」", { cx: 720, cy: 1600 }, "down"], ["上にある目は「上に」", { cx: 720, cy: 320 }, "up"]]) {
-    await scene({ noface: false, open: 0.3, ...o }); await forget();
+    await scene({ noface: false, open: 0.5, ...o }); await forget();
     check("T4 " + name, await heard(key), (await said()) + " / " + (await text("sub")));
   }
   await scene({ cx: 720, cy: 960, w: 200 }); await forget();
   check("T5 遠い時は「近づけて」、撮らない", await heard("near") && (await st()).eyes.L === null, await said());
   await scene({ w: 420, open: 0.1 }); await forget();
   check("T6 閉じている時は「大きく開けて」、撮らない", await heard("open") && (await st()).eyes.L === null, await said());
-  await scene({ noface: true, open: 0.3, cx: 2000 }); await forget();   // 画面の外: 追っている目も見つからない
+  await scene({ noface: true, open: 0.5, cx: 2000 }); await forget();   // 画面の外: 追っている目も見つからない
   check("T7 顔が見つからない時は、そう言う", await heard("noface", 16000), (await said()) + " / " + (await text("sub")));
 
-  await scene({ noface: false, cx: 720 }); await forget();
+  await scene({ noface: false, cx: 720, open: 0.4 }); await forget(); await sleep(3500);
+  check("T23 開き具合が 0.45 に届かない時は、撮らない", (await st()).eyes.L === null && !/shutter/.test(await said()), await said());
+  await ev("window.__CUT_FAKE__ = 1; true");
+  await scene({ open: 0.5 }); await forget();
+  check("T24 目の端が切れていたら、残さずに、声で知らせて撮り直す", await heard("cut", 9000) && (await st()).eyes.L === null && (await st()).side === "L", JSON.stringify([await st(), await said()]));
+  await forget();
   const got = await until(`!!window.__eye().eyes.L`, 9000);
-  check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && Math.abs((await st()).eyes.L - 420) <= 4, JSON.stringify([await st(), await said()]));
+  check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && !(await st()).contour.cut && Math.abs((await st()).eyes.L - 420) <= 4, JSON.stringify([await st(), await said()]));
   const size = await ev(`[document.getElementById("rawL").width, document.getElementById("rawL").height]`);
-  check("T20 切り取る範囲は、目の横幅の約 2 倍(目全体に余白がある)", Math.abs(size[0] - 840) <= 8 && Math.abs(size[1] - 504) <= 8, JSON.stringify(size));
+  check("T20 切り取る範囲は、目の横幅の約 2.4 倍(目全体に余白がある)", Math.abs(size[0] - 1008) <= 8 && Math.abs(size[1] - 588) <= 8, JSON.stringify(size));
   const c = (await st()).contour, d = (p, x, y) => Math.hypot(p.x - x, p.y - y);
-  check("T21 輪郭を重ねた画像に、目尻・目頭と黒目、瞳が、描いた位置に出る", !!c && c.points.length === 16 && Math.min(d(c.outer, 210, 252), d(c.inner, 210, 252)) <= 20 && Math.min(d(c.outer, 630, 252), d(c.inner, 630, 252)) <= 20 && d(c.iris, 420, 252) <= 10 && Math.abs(c.iris.r - 70) <= 10 && !!c.pupil && Math.abs(c.pupil.r - 28) <= 8, JSON.stringify(c));
+  check("T21 輪郭を重ねた画像に、目尻・目頭と黒目、瞳が、描いた位置に出る", !!c && c.points.length === 16 && Math.min(d(c.outer, 294, 294), d(c.inner, 294, 294)) <= 24 && Math.min(d(c.outer, 714, 294), d(c.inner, 714, 294)) <= 24 && d(c.iris, 504, 294) <= 10 && Math.abs(c.iris.r - 100) <= 10 && !!c.pupil && Math.abs(c.pupil.r - 40) <= 8, JSON.stringify(c));
   check("T9 案内を言い終わるまで、右目は撮らない", (await st()).side === "R" && (await st()).eyes.R === null);
   check("T10 続けて右目も撮れて、終わりの案内(カメラは撮り直しに備えて動いたまま)", await until(`!!window.__eye().eyes.R`, 15000) && await heard("done_all") && (await st()).camera && await ev(`document.getElementById("camera").hidden && !document.getElementById("retry").hidden && !document.getElementById("eyeR").hidden`), JSON.stringify([await st(), await said()]));
   check("T11 スマホの幅で、横にはみ出さない", await ev(`document.documentElement.scrollWidth <= window.innerWidth`));
@@ -122,10 +127,18 @@ try {
   await open("?fake=1&iris=1");
   await scene({ noface: false, open: 0.1, w: 320 });
   await click("start"); await sleep(5000);
-  await scene({ noface: true, open: 0.3 });
+  await scene({ noface: true, open: 0.5 });
   await ev(`new Promise((done) => { let z = 1; const id = setInterval(() => { z = Math.min(1.3, z + 0.01); window.__scene.zoom = z; if (z >= 1.3) { clearInterval(id); done(); } }, 100); })`);
   const near = await until(`!!window.__eye().eyes.L`, 9000);
   check("T14 顔が映らないほど近づいても、目を追って撮れる", near && (await st()).fix === null && Math.abs((await st()).eyes.L - 416) <= 45 && !!(await st()).contour && (await ev("window.__stillIris")) === 1, JSON.stringify([await st(), await text("sub"), await text("camInfo")]));
+
+  // 何度撮っても端が切れる時は、撮れないままにせず、切れていると書いて残す
+  await open("?fake=1");
+  await ev("window.__CUT_FAKE__ = 3; true");
+  await scene({ noface: false });
+  await click("start");
+  const kept = await until(`!!window.__eye().eyes.L`, 30000);
+  check("T25 3回目も端が切れた時は、切れていると書いて残す", kept && (await said()).split(",").filter((k) => k === "cut").length === 2 && /目の端が切れています/.test(await text("shapeL")), JSON.stringify([await said(), await text("shapeL")]));
 
   // 本物の顔の部品と目のモデルが読み込めて動くか(映像に顔はない)
   await open("");
