@@ -2,12 +2,11 @@
 import { FOLLOW, windowSize, search, crop, blend } from "./follow.mjs";
 import { createJudge, measure, sharpness, better, EYE, JUDGE } from "./capture.mjs";
 import { createIris, calibrate, correct } from "./iris.mjs";
-import { STACK, stack } from "./stack.mjs";
 import { rearCameras, isUltra } from "./check.mjs";
 import { where, misplaced, createAnnouncer } from "./guide.mjs";
 import { refine } from "./contour.mjs";
 
-export const VERSION = "R4";
+export const VERSION = "R5";
 // ★ 仮の値(実機で調整する)。接写なので、内側カメラより近くまで寄ってもらう
 const RULE = { ...JUDGE, minWidth: 0.18, near: 0.28, move: 0.15, waitNearMs: 700, waitFarMs: 2500, sharp: 0.9 };
 const SAME = { width: 1, open: 0, x: 0, y: 0 };   // 目のモデルを顔の点と比べられなかった時は、そのまま使う
@@ -30,7 +29,7 @@ lctx.imageSmoothingQuality = lmctx.imageSmoothingQuality = "high";
 const ORDER = ["L", "R"], NAME = { L: "左目", R: "右目" }, FILE = { L: "left", R: "right" };
 const STALL_MS = 2500, IDLE_OFF_MS = 90000, ANALYZE_MAX = 640, FACE_RETRY_MS = 500, TRACK_MS = 100, TRACK_BOX = 2.5, TEMPLATE_MS = 150, CALIB_MS = 1000, CALIB_OPEN = 0.2;
 
-const cam = { session: 0, side: "L", stream: null, lens: null, lenses: [], model: null, judge: createJudge(RULE), smooth: null, follow: null, best: null, grabbing: null, pool: [], ticks: [], cost: 0, frames: 0, shown: 0, seenShown: 0, shownAt: 0, at: -1, movedAt: 0, stalls: 0, faceAt: 0, lost: false, trackAt: 0, smallAt: -1, idle: false, offTimer: 0, busy: false, waitUntil: 0, iris: null, irisError: "", fix: null, fixAt: 0, raw: null, started: false };
+const cam = { session: 0, side: "L", stream: null, lens: null, lenses: [], model: null, judge: createJudge(RULE), smooth: null, follow: null, best: null, ticks: [], cost: 0, frames: 0, shown: 0, seenShown: 0, shownAt: 0, at: -1, movedAt: 0, stalls: 0, faceAt: 0, lost: false, trackAt: 0, smallAt: -1, idle: false, offTimer: 0, busy: false, waitUntil: 0, iris: null, irisError: "", fix: null, fixAt: 0, raw: null, started: false };
 const eyes = { L: null, R: null };
 const nextSide = () => ORDER.find((s) => !eyes[s]) || null;
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
@@ -150,7 +149,7 @@ function loadIris() {
 }
 // まだ撮っていない目から撮り始める状態にする
 function fresh() {
-  Object.assign(cam, { side: nextSide() || "L", smooth: null, follow: null, best: null, grabbing: null, busy: false, at: -1, waitUntil: 0, fix: null, fixAt: 0, raw: null, faceAt: 0, lost: false, trackAt: 0, smallAt: -1, idle: false });
+  Object.assign(cam, { side: nextSide() || "L", smooth: null, follow: null, best: null, busy: false, at: -1, waitUntil: 0, fix: null, fixAt: 0, raw: null, faceAt: 0, lost: false, trackAt: 0, smallAt: -1, idle: false });
   copy = null;
   cam.judge.reset();
   announcer.reset();
@@ -210,15 +209,6 @@ async function frameStep(session) {
   while (cam.ticks[0] < now - 1000) cam.ticks.shift();
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!cam.model) { drawZoom(null, vw, vh); say("sub", "顔を探す部品を読み込んでいます…"); return; }
-  if (cam.grabbing) {   // 良いコマの直後は、続けて届くコマを切り出すだけ
-    const g = cam.grabbing;
-    follow_on(grab({ ...g.m, open: null }, null));
-    drawZoom(g.m, vw, vh);
-    if (--g.left > 0) return;
-    cam.grabbing = null;
-    if (g.done) capture();
-    return;
-  }
   const following = cam.lost && cam.follow && now - cam.follow.seen < FOLLOW.keepMs;
   const search_face = !following || now - cam.faceAt >= FACE_RETRY_MS;
   if (following) {
@@ -261,7 +251,7 @@ async function frameStep(session) {
   if (!cam.started) { say("sub", "下の「はじめる」を押してください(声で案内します)"); return; }
   if (cam.busy || now < cam.waitUntil) return;
   let sharp = null;
-  if (m?.inside && m.tracked && m.open !== null && m.open >= RULE.open * STACK.open) {
+  if (m?.inside && m.tracked && m.open !== null && m.open >= RULE.open * 0.9) {
     const w = m.width * FOCUS_WIDTH, h = w * RULE.ratio;
     const [image, sx, sy] = area(m.center.x - w / 2, m.center.y - h / 2, w, h);
     pmctx.clearRect(0, 0, probe.width, probe.height);
@@ -271,15 +261,7 @@ async function frameStep(session) {
   }
   // 真ん中から外れている間や、近すぎる間は撮らない
   const r = cam.judge.update(now, m && misplaced(m, vw, vh) ? { ...m, inside: false } : m, sharp);
-  if (r.keep) {
-    hold(grab(m, sharp));
-    cam.grabbing = { m, left: STACK.after, done: r.done };
-    // 輪郭の出発点: 映っている16点(近づけた時は目のモデルの16点)。なければ、ここで目のモデルに聞く
-    let seed = m.outline ? m : null;
-    if (!seed && cam.iris && cam.follow) seed = await irisMeasure({ x: m.center.x, y: m.center.y, width: m.width, angle: cam.follow.angle }, vw, vh);
-    if (session !== cam.session) return;
-    if (seed) cam.best.seed = { outline: seed.outline, irisPoints: seed.irisPoints || null };
-  }
+  if (r.keep) cam.best = grab(m, sharp);
   const key = where(m, vw, vh, r.why, RULE);
   say("sub", sound.phrases[key]);
   $("sub").classList.toggle("warn", r.why === "closed");
@@ -288,7 +270,7 @@ async function frameStep(session) {
     + (m ? " / 目の横幅: " + Math.round(m.width) + " 画素 / 開き具合: " + (m.open === null ? "測れません" : m.open.toFixed(2)) : "")
     + (cam.irisError ? " / 目のモデル: 使えません(" + cam.irisError + ")" : cam.iris ? "" : " / 目のモデル: 読み込み中"));
   $("barFill").style.width = Math.round(r.progress * 100) + "%";
-  if (r.done && cam.best && !cam.grabbing) capture();
+  if (r.done && cam.best) capture();
 }
 
 // ---- 顔が映らないほど近づけた後も、目を追う ----
@@ -328,19 +310,14 @@ async function withIris(m, vw, vh) {
   if (!(grow > 0.7 && grow < 1.4) || Math.hypot(got.center.x - f.x, got.center.y - f.y) > 0.35 * f.width) return m;
   f.seen = performance.now();
   f.x += (got.center.x - f.x) * 0.3; f.y += (got.center.y - f.y) * 0.3; f.width *= 1 + (grow - 1) * 0.3;
-  return { ...m, a: got.a, b: got.b, outline: got.outline, irisPoints: got.irisPoints, open: got.open, center: { x: f.x, y: f.y }, width: f.width, rel: f.width / Math.min(vw, vh), inside: inside(f.x, f.y, f.width, vw, vh) };
+  return { ...m, a: got.a, b: got.b, outline: got.outline, open: got.open, center: { x: f.x, y: f.y }, width: f.width, rel: f.width / Math.min(vw, vh), inside: inside(f.x, f.y, f.width, vw, vh) };
 }
 
 // ---- 撮る ----
-function spare() {
-  const used = new Set((cam.best ? [cam.best, ...cam.best.around] : []).map((f) => f.canvas));
-  let c = cam.pool.find((p) => !used.has(p));
-  if (!c) cam.pool.push((c = canvas()));
-  return c;
-}
+// 良いコマの、目のまわりを画素そのままで取っておく(何コマも重ねない)
+const spare = canvas();
 function grab(m, sharp) {
-  const pad = Math.round(m.width * 0.05) + 4, c = spare();
-  const w = Math.round(m.width * EYE.width) + pad * 2, h = Math.round(m.width * EYE.height) + pad * 2;
+  const c = spare, w = Math.round(m.width * EYE.width), h = Math.round(m.width * EYE.height);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const g = c.getContext("2d");
   g.clearRect(0, 0, w, h);
@@ -349,30 +326,31 @@ function grab(m, sharp) {
   const gx = fit(Math.round(m.center.x - w / 2), w, video.videoWidth), gy = fit(Math.round(m.center.y - h / 2), h, video.videoHeight);
   const [image, sx, sy] = area(gx, gy, w, h);
   g.drawImage(image, sx, sy, w, h, 0, 0, w, h);
-  return { canvas: c, pad, origin: { x: gx + pad, y: gy + pad }, size: m.width, width: Math.round(m.width), open: m.open, sharp };
+  const origin = { x: gx, y: gy }, angle = Math.atan2(m.b.y - m.a.y, m.b.x - m.a.x);
+  return { canvas: c, origin, angle, center: { x: m.center.x - gx, y: m.center.y - gy }, size: m.width, width: Math.round(m.width), open: m.open, sharp,
+    outline: m.outline?.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y })) || null };
 }
-function hold(frame) { cam.best = { ...frame, around: [], after: STACK.after }; }
-function follow_on(frame) { if (cam.best?.after > 0) { cam.best.around.push(frame); cam.best.after--; } }
-function merge(best) {
-  const { pad } = best, w = best.canvas.width, h = best.canvas.height;
-  const use = best.around.filter((f) => Math.abs(f.size / best.size - 1) <= STACK.size);
-  const board = canvas(), g = board.getContext("2d", { willReadFrequently: true });
-  board.width = w; board.height = h;
-  const pixels = (source) => { g.drawImage(best.canvas, 0, 0); g.drawImage(source, Math.round((w - source.width) / 2), Math.round((h - source.height) / 2)); return g.getImageData(0, 0, w, h).data; };
-  const made = stack([best.canvas, ...use.map((f) => f.canvas)].map(pixels), w, h, 0, { ...STACK, search: Math.max(STACK.search, pad - 2) });
-  g.putImageData(new ImageData(made.rgba, w, h), 0, 0);
-  const out = canvas();
-  out.width = w - pad * 2; out.height = h - pad * 2;
-  out.getContext("2d").drawImage(board, pad, pad, out.width, out.height, 0, 0, out.width, out.height);
-  return { canvas: out, width: best.width, open: best.open, used: made.used, contour: outlineOf(out, best) };
+// 撮れた画像に目のモデルをかけて、16点と黒目の点を出し直す。使えない時は、撮った時の16点を使う
+async function seedOf(image, best, side) {
+  if (cam.iris) {
+    try {
+      const pad = canvas(), g = pad.getContext("2d"), oy = Math.round((image.width - image.height) / 2);
+      pad.width = image.width; pad.height = image.height + oy * 2;
+      g.drawImage(image, 0, 0, pad.width, pad.height);   // 上下の足りない所は、引き伸ばした絵で埋める
+      g.drawImage(image, 0, oy);
+      const got = await cam.iris.run(pad, { x: best.center.x, y: best.center.y + oy, width: best.size, angle: best.angle }, side, pad.width, pad.height);
+      const local = (p) => ({ x: p.x, y: p.y - oy });
+      if (got) return { outline: got.outline.map(local), irisPoints: got.irisPoints?.map(local) || null };
+    } catch (e) { console.warn(e); cam.irisError = e.message; }
+  }
+  return best.outline ? { outline: best.outline, irisPoints: null } : null;
 }
-// 撮れた画像の上で、まぶた、目尻、目頭、黒目、瞳を合わせ直す
-function outlineOf(image, best) {
-  if (!best.seed) return null;
-  const local = (p) => ({ x: p.x - best.origin.x, y: p.y - best.origin.y });
+// 撮れた画像の上で、瞳、黒目、まぶた、目尻と目頭を推定する
+function outlineOf(image, seed) {
+  if (!seed) return null;
   try {
     const data = image.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, image.width, image.height).data;
-    return refine(data, image.width, image.height, best.seed.outline.map(local), best.seed.irisPoints?.map(local));
+    return refine(data, image.width, image.height, seed.outline, seed.irisPoints);
   } catch (e) { console.warn(e); return null; }
 }
 function drawContour(side) {
@@ -399,18 +377,26 @@ function drawContour(side) {
     dot(circle, line * 1.4, color);
   }
   $("shape" + side).textContent = "目尻〜目頭: " + Math.round(size) + " 画素 / 黒目の直径: " + (c.iris ? Math.round(2 * c.iris.r) + " 画素" : "出せません")
-    + " / 瞳の直径: " + (c.pupil ? Math.round(2 * c.pupil.r) + " 画素" : "見分けられません");
+    + " / 瞳の直径: " + (c.pupil ? Math.round(2 * c.pupil.r) + " 画素" : "見分けられません") + (c.fitted ? "" : "(目の端が画像の外です)");
 }
 function capture() {
   const best = cam.best, side = cam.side, session = cam.session;
-  cam.best = null; cam.grabbing = null; cam.busy = true;
+  cam.best = null; cam.busy = true;
   shutter();
-  say("sub", "画像を重ねています…");
-  setTimeout(() => {
+  say("sub", "画像を処理しています…");
+  setTimeout(async () => {
     if (session !== cam.session) return;
-    const made = merge(best);
-    cam.busy = false;
-    done(side, made);
+    const out = canvas();
+    out.width = best.canvas.width; out.height = best.canvas.height;
+    out.getContext("2d").drawImage(best.canvas, 0, 0);
+    const seed = await seedOf(out, best, side);
+    if (session !== cam.session) return;
+    setTimeout(() => {
+      if (session !== cam.session) return;
+      const contour = outlineOf(out, seed);
+      cam.busy = false;
+      done(side, { canvas: out, width: best.width, open: best.open, contour });
+    }, 0);
   }, 250);   // シャッターの音を鳴らしてから
 }
 function done(side, made) {
@@ -419,7 +405,7 @@ function done(side, made) {
   showEye(side);
   const next = nextSide();
   if (next) {
-    Object.assign(cam, { side: next, smooth: null, follow: null, best: null, grabbing: null, fix: null, raw: null });
+    Object.assign(cam, { side: next, smooth: null, follow: null, best: null, fix: null, raw: null });
     cam.judge.reset();
     say("guide", NAME[side] + "を撮りました。次は" + NAME[next]);
     say("sub", sound.phrases["done_" + side]);
@@ -462,7 +448,7 @@ function showEye(side) {
   const eye = eyes[side], out = $("raw" + side);
   out.width = eye.canvas.width; out.height = eye.canvas.height;
   out.getContext("2d").drawImage(eye.canvas, 0, 0);
-  $("info" + side).textContent = "目の横幅: " + eye.width + " 画素 / " + (eye.open === null ? "開き具合は測れていません" : "開き具合 " + eye.open.toFixed(2)) + " / " + eye.used + " コマを重ねて";
+  $("info" + side).textContent = "目の横幅: " + eye.width + " 画素 / " + (eye.open === null ? "開き具合は測れていません" : "開き具合 " + eye.open.toFixed(2));
   drawContour(side);
   $("eye" + side).hidden = false;
 }
@@ -500,5 +486,5 @@ document.addEventListener("visibilitychange", () => {
   else if (nextSide()) open(cam.lens);
 });
 $("version").textContent = "版: " + VERSION;
-window.__eye = () => ({ camera: !!cam.stream, lens: cam.lens, side: cam.side, started: cam.started, iris: !!cam.iris, fix: cam.fix, frames: cam.frames, eyes: Object.fromEntries(Object.entries(eyes).map(([k, v]) => [k, v && v.width])), used: eyes.L?.used, contour: eyes.L?.contour || null });
+window.__eye = () => ({ camera: !!cam.stream, lens: cam.lens, side: cam.side, started: cam.started, iris: !!cam.iris, fix: cam.fix, frames: cam.frames, eyes: Object.fromEntries(Object.entries(eyes).map(([k, v]) => [k, v && v.width])), contour: eyes.L?.contour || null });
 open(null);

@@ -61,10 +61,12 @@ try {
       for (const ids of [[33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246], [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398]])
         ids.forEach((p, i) => { list[p] = { x: (s.cx - (w / 2) * Math.cos((i * Math.PI) / 8)) / 1440, y: (s.cy + (s.open * w / 2) * Math.sin((i * Math.PI) / 8)) / 1920 }; });
       return { faceLandmarks: [list] }; } };
-    if (location.search.includes("iris=1")) window.__IRIS_FAKE__ = { async run() {
-      const { fromPoints } = await import("./capture.mjs"), s = window.__scene, w = s.w * s.zoom;
-      const points = Array.from({ length: 16 }, (_, i) => ({ x: s.cx - (w / 2) * Math.cos((i * Math.PI) / 8), y: s.cy + (s.open * w / 2) * Math.sin((i * Math.PI) / 8) }));
-      return fromPoints(points[0], points[8], points, 1440, 1920); } };
+    if (location.search.includes("iris=1")) window.__IRIS_FAKE__ = { async run(source, at, side, vw, vh) {
+      const { fromPoints } = await import("./capture.mjs"), s = window.__scene, live = vw === 1440;   // 撮れた画像にかける時は、渡された位置のまわり
+      const w = live ? s.w * s.zoom : at.width, cx = live ? s.cx : at.x, cy = live ? s.cy : at.y;
+      if (!live) window.__stillIris = (window.__stillIris || 0) + 1;
+      const points = Array.from({ length: 16 }, (_, i) => ({ x: cx - (w / 2) * Math.cos((i * Math.PI) / 8), y: cy + (s.open * w / 2) * Math.sin((i * Math.PI) / 8) }));
+      return { ...fromPoints(points[0], points[8], points, vw, vh), irisPoints: [{ x: cx, y: cy }] }; } };
   ` });
   const open = async (query) => { await send("Page.navigate", { url: "http://" + host + "/" + query }); await sleep(1200); };
   const st = () => ev("window.__eye()");
@@ -99,7 +101,7 @@ try {
 
   await scene({ noface: false, cx: 720 }); await forget();
   const got = await until(`!!window.__eye().eyes.L`, 9000);
-  check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && Math.abs((await st()).eyes.L - 420) <= 4 && (await st()).used === 3, JSON.stringify([await st(), await said()]));
+  check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && Math.abs((await st()).eyes.L - 420) <= 4, JSON.stringify([await st(), await said()]));
   const size = await ev(`[document.getElementById("rawL").width, document.getElementById("rawL").height]`);
   check("T20 切り取る範囲は、目の横幅の約 2 倍(目全体に余白がある)", Math.abs(size[0] - 840) <= 8 && Math.abs(size[1] - 504) <= 8, JSON.stringify(size));
   const c = (await st()).contour, d = (p, x, y) => Math.hypot(p.x - x, p.y - y);
@@ -123,7 +125,7 @@ try {
   await scene({ noface: true, open: 0.3 });
   await ev(`new Promise((done) => { let z = 1; const id = setInterval(() => { z = Math.min(1.3, z + 0.01); window.__scene.zoom = z; if (z >= 1.3) { clearInterval(id); done(); } }, 100); })`);
   const near = await until(`!!window.__eye().eyes.L`, 9000);
-  check("T14 顔が映らないほど近づいても、目を追って撮れる", near && (await st()).fix === null && Math.abs((await st()).eyes.L - 416) <= 45, JSON.stringify([await st(), await text("sub"), await text("camInfo")]));
+  check("T14 顔が映らないほど近づいても、目を追って撮れる", near && (await st()).fix === null && Math.abs((await st()).eyes.L - 416) <= 45 && !!(await st()).contour && (await ev("window.__stillIris")) === 1, JSON.stringify([await st(), await text("sub"), await text("camInfo")]));
 
   // 本物の顔の部品と目のモデルが読み込めて動くか(映像に顔はない)
   await open("");

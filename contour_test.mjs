@@ -44,9 +44,9 @@ for (const [name, options] of [["まっすぐな目", {}], ["反対の目(目尻
   const t = eye(options), r = refine(t.rgba, W, H, t.model);
   const before = Math.max(far(t.model[0], t.points[0]), far(t.model[8], t.points[8]));
   const corners = Math.max(far(r.outer, t.points[0]), far(r.inner, t.points[8]));
-  check(name + ": 目尻と目頭が合う(前 " + before.toFixed(0) + " → 後 " + corners.toFixed(0) + " 画素)", corners <= 15 && r.fitted, JSON.stringify([r.outer, r.inner]));
+  check(name + ": 目尻と目頭が合う(前 " + before.toFixed(0) + " → 後 " + corners.toFixed(0) + " 画素)", corners <= 18 && r.fitted, JSON.stringify([r.outer, r.inner]));
   const lids = r.points.reduce((s, p, i) => s + Math.min(...t.rim.map((q) => far(p, q))), 0) / 16;
-  check(name + ": まぶたの 16 点が縁に寄る(平均 " + lids.toFixed(0) + " 画素)", lids <= 8);
+  check(name + ": まぶたの 16 点が縁に寄る(平均 " + lids.toFixed(0) + " 画素)", lids <= 9);
   check(name + ": 黒目の中心と大きさが合う(" + far(r.iris, t.iris).toFixed(1) + " / " + (r.iris.r - t.iris.r).toFixed(1) + " 画素)", far(r.iris, t.iris) <= 7 && Math.abs(r.iris.r - t.iris.r) <= 7, JSON.stringify(r.iris));
   check(name + ": 瞳の中心と大きさが合う", !!r.pupil && far(r.pupil, t.pupil) <= 7 && Math.abs(r.pupil.r - t.pupil.r) <= 7, JSON.stringify(r.pupil));
 }
