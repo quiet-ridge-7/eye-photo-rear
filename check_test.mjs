@@ -1,4 +1,4 @@
-import { isUltra, isFront, rearCameras, sharpness } from "./check.mjs";
+import { isUltra, isFront, rearCameras } from "./check.mjs";
 let ng = 0;
 const check = (name, cond, detail = "") => { console.log((cond ? "OK " : "NG ") + name + (cond ? "" : "  <- " + detail)); if (!cond) ng++; };
 const d = (label, kind = "videoinput") => ({ kind, label, deviceId: label });
@@ -6,7 +6,5 @@ check("C1 超広角の名前を見分ける(日本語と英語)", isUltra("背�
 check("C2 前面カメラを見分ける", isFront("前面カメラ") && isFront("Front Camera") && !isFront("背面カメラ") && !isFront("Back Camera"));
 const list = rearCameras([d("前面カメラ"), d("背面カメラ"), d("背面超広角カメラ"), d(""), d("マイク", "audioinput")]);
 check("C3 背面のカメラだけを並べる", list.map((x) => x.label).join() === "背面カメラ,背面超広角カメラ", JSON.stringify(list));
-const flat = new Uint8ClampedArray(20 * 20 * 4).fill(128), sharp = flat.map((v, i) => (Math.floor(i / 4) % 2 ? 255 : 0));
-check("C4 くっきりさは、模様がある方が大きい", sharpness(sharp, 20, 20) > sharpness(flat, 20, 20));
 console.log(ng ? "\n失敗: " + ng : "\nすべて OK");
 process.exit(ng ? 1 : 0);

@@ -47,6 +47,8 @@ try {
     navigator.mediaDevices.enumerateDevices = async () => devices.map(([deviceId, label]) => ({ kind: "videoinput", deviceId, label: window.__tracks.length ? label : "" }));
     navigator.mediaDevices.getUserMedia = async (c) => {
       if (location.search.includes("deny")) throw Object.assign(new Error("deny"), { name: "NotAllowedError" });
+      if (window.__failCamera) throw Object.assign(new Error("busy"), { name: "NotReadableError" });
+      if (window.__goneLens && c.video.deviceId?.exact === window.__goneLens) throw Object.assign(new Error("gone"), { name: "OverconstrainedError" });
       const k = document.createElement("canvas"); k.width = 1440; k.height = 1920; const g = k.getContext("2d");
       const draw = () => { const s = window.__scene; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "rgb(200,160,135)"; g.fillRect(0, 0, 1440, 1920);
         g.translate(s.cx, s.cy); g.scale(s.zoom, s.zoom);
@@ -148,6 +150,30 @@ try {
   await click("start");
   const kept = await until(`!!window.__eye().eyes.L`, 30000);
   check("T25 3回目も端が切れた時は、切れていると書いて残す", kept && (await said()).split(",").filter((k) => k === "cut").length === 2 && /目の端が切れています/.test(await text("shapeL")), JSON.stringify([await said(), await text("shapeL")]));
+
+  // 画面を切り替えて戻る、カメラの不調、カメラが入れ替わる
+  const hide = (hidden) => ev(`Object.defineProperty(document, "hidden", { value: ${hidden}, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); true`);
+  await open("?fake=1");
+  await scene({ noface: false });
+  await click("start");
+  await until(`!!window.__eye().eyes.L`, 15000);
+  await scene({ noface: true });
+  await hide(true); await forget(); await hide(false);
+  check("T28 画面を切り替えて戻ると、右目の案内を声で言う", await heard("done_L", 4000) && (await st()).side === "R" && (await st()).camera, JSON.stringify([await st(), await said()]));
+  await hide(true); await ev("window.__failCamera = true; true"); await hide(false); await sleep(1500);
+  await ev("window.__failCamera = false; true"); await click("retry"); await sleep(1500);
+  check("T29 カメラの不調の後の撮り直しでは、撮れた左目を残す", (await st()).eyes.L !== null && (await st()).camera && (await st()).side === "R", JSON.stringify(await st()));
+  await ev(`window.__goneLens = "ultra"; true`); await hide(true); await hide(false); await sleep(1500);
+  check("T30 覚えていたカメラが使えない時は、別の背面カメラで続ける", (await st()).camera && (await st()).lens === null, JSON.stringify([await st(), await text("sub")]));
+
+  // 目が大きく写っても、画像に映像の外(黒い帯)が入らない
+  await open("?fake=1");
+  await ev("window.__CUT_FAKE__ = 3; true");   // 切り詰めずに残る画像で確かめる
+  await scene({ noface: false, w: 700, open: 0.5 });
+  await click("start");
+  await until(`!!window.__eye().eyes.L`, 30000);
+  const edges = await ev(`(() => { const c = document.getElementById("rawL"), g = c.getContext("2d"); return { w: c.width, h: c.height, left: g.getImageData(2, c.height >> 1, 1, 1).data[3], right: g.getImageData(c.width - 3, c.height >> 1, 1, 1).data[3] }; })()`);
+  check("T31 目が大きく写っても、画像に黒い帯が入らない", edges.w <= 1440 && edges.left === 255 && edges.right === 255, JSON.stringify(edges));
 
   // 本物の顔の部品と目のモデルが読み込めて動くか(映像に顔はない)
   await open("");

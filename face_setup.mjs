@@ -4,13 +4,18 @@ import { FaceLandmarker, FilesetResolver } from "./lib/mediapipe/vision_bundle.m
 const WASM_DIR = "./lib/mediapipe/wasm";
 const MODEL_PATH = "./models/face_landmarker.task";
 
+let bytes = null;   // 部品を作り直すたびに、モデルを読み直さない
+
 export async function createFaceLandmarker() {
   const fileset = await FilesetResolver.forVisionTasks(WASM_DIR);
   // モデルは中身(バイト列)で渡す(日本語を含むフォルダでも開けるように)
-  const response = await fetch(MODEL_PATH);
-  if (!response.ok) throw new Error("モデルが読めません(" + response.status + ")");
+  if (!bytes) {
+    const response = await fetch(MODEL_PATH);
+    if (!response.ok) throw new Error("モデルが読めません(" + response.status + ")");
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
   return FaceLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetBuffer: new Uint8Array(await response.arrayBuffer()) },
+    baseOptions: { modelAssetBuffer: bytes.slice() },
     runningMode: "VIDEO",
     numFaces: 1,
   });

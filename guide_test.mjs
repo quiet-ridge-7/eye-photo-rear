@@ -10,6 +10,7 @@ check("G3 絵の下側にある目は「下に」、上側は「上に」", at(m
 check("G4 遠い時は「近づけて」、大きすぎる時は「離して」", at(m(1500, 2000, 0.1), "small") === "near" && at(m(1500, 2000, 0.22)) === "near" && at(m(1500, 2000, 0.7)) === "far");
 check("G5 閉じている時は「大きく開けて」、良ければ「そのまま」", at(m(1500, 2000), "closed") === "open" && at(m(1500, 2000)) === "still" && at(m(1500, 2000), "moving") === "still");
 check("G9 真ん中から外れている時や大きすぎる時は撮らない", misplaced(m(2400, 2000), 3000, 4000) && misplaced(m(1500, 3200), 3000, 4000) && misplaced(m(1500, 2000, 0.7), 3000, 4000) && !misplaced(m(2100, 2400), 3000, 4000));
+check("G10 輪郭が出ない時は「そのまま」ではなく「離して」", at(m(1500, 2000), "nocontour") === "far");
 const a = createAnnouncer();
 check("G6 同じ状態が 0.5 秒続いたら言う", a.next(0, "left") === null && a.next(300, "left") === null && a.next(600, "left") === "left");
 a.spoke(600, "left", 1000);

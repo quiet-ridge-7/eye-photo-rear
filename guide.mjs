@@ -21,6 +21,7 @@ export function where(m, vw, vh, why, opt) {
   if (m.rel > TOO_BIG || why === "out") return "far";
   if (why === "small" || (why === "hold" && m.rel < opt.near)) return "near";
   if (why === "closed") return "open";
+  if (why === "nocontour") return "far";   // 近すぎて輪郭が出ない時は、顔が映る所まで離してもらう
   return "still";
 }
 

@@ -66,4 +66,4 @@ async function load() {
     },
   };
 }
-export const createIris = () => (loading ||= load());
+export const createIris = () => (loading ||= load().catch((e) => { loading = null; throw e; }));   // 失敗した時は、次にやり直す

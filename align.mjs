@@ -3,7 +3,7 @@ export const ALIGN = {
   span: 2 / 3,          // 目尻〜目頭が、画像の横幅のこの割合になる
   ratio: 0.6,           // 画像の縦 ÷ 横
   small: 0.15,          // 目尻〜目頭が、映像の短い辺のこの割合より小さければ「近づけて」
-  big: 0.75,            // この割合より大きければ「離して」
+  big: 0.65,            // この割合より大きければ「離して」
   believe: [0.6, 2],    // 撮る前に測った目の横幅の、この範囲に入らない結果は信じない
 };
 
@@ -11,6 +11,7 @@ export const ALIGN = {
 export function verdict(contour, size, vw, vh, opt = ALIGN) {
   if (!contour) return "retry";
   if (contour.cut) return "cut";
+  if (contour.fitted === false) return "retry";   // まぶたの線から端が決まらなかった
   const span = Math.hypot(contour.inner.x - contour.outer.x, contour.inner.y - contour.outer.y);
   if (!(span >= opt.believe[0] * size && span <= opt.believe[1] * size)) return "retry";
   const rel = span / Math.min(vw, vh);

@@ -1,13 +1,13 @@
 // app.js — 外側(背面)の超広角カメラで、左目、右目の順に接写する。画面が見えないので、声で案内する
 import { FOLLOW, windowSize, search, crop, blend } from "./follow.mjs";
-import { createJudge, measure, sharpness, better, EYE, JUDGE } from "./capture.mjs";
+import { createJudge, measure, sharpness, EYE, JUDGE } from "./capture.mjs";
 import { createIris, calibrate, correct } from "./iris.mjs";
 import { rearCameras, isUltra } from "./check.mjs";
 import { where, misplaced, createAnnouncer } from "./guide.mjs";
 import { refine } from "./contour.mjs";
 import { verdict, plan, moved } from "./align.mjs";
 
-export const VERSION = "R8";
+export const VERSION = "R9";
 // ★ 仮の値(実機で調整する)。接写なので、内側カメラより近くまで寄ってもらう
 const RULE = { ...JUDGE, minWidth: 0.18, near: 0.25, move: 0.15, waitNearMs: 700, waitFarMs: 2500, sharp: 0.9, open: 0.4 };
 const RETRIES = 2;            // 撮ったコマが合格しない時に撮り直す回数。それでもだめな時は、理由を書いて残す
@@ -50,8 +50,9 @@ async function loadVoice() {
     sound.files[key] = await r.arrayBuffer();
   }));
 }
-const voiceReady = loadVoice();
-voiceReady.catch((e) => say("sub", e.message));
+let voiceLoading = null;   // 失敗した時は、次にもう一度読み込む
+const voiceReady = () => (voiceLoading ||= loadVoice().catch((e) => { voiceLoading = null; throw e; }));
+voiceReady().catch((e) => say("sub", e.message));
 function speak(key) {
   const clip = sound.clips[key], now = performance.now();
   if (!clip) return;
@@ -83,7 +84,7 @@ async function begin() {
   sound.ctx.resume();
   const quiet = sound.ctx.createBufferSource(); quiet.buffer = sound.ctx.createBuffer(1, 1, sound.ctx.sampleRate); quiet.connect(sound.ctx.destination); quiet.start();
   try {
-    await voiceReady;
+    await voiceReady();
     for (const [key, data] of Object.entries(sound.files)) sound.clips[key] ||= await sound.ctx.decodeAudioData(data.slice(0));
   } catch (e) { console.warn(e); say("sub", "音声を準備できません: " + e.message); $("start").disabled = false; return; }
   cam.started = true;
@@ -93,7 +94,7 @@ async function begin() {
 }
 
 // ---- カメラ ----
-async function open(lensId) {
+async function open(lensId, again = false) {   // again: 覚えていたカメラが使えず、選び直している
   closeCamera();
   const session = cam.session;
   fresh();
@@ -108,7 +109,7 @@ async function open(lensId) {
     cam.lenses = rearCameras(await navigator.mediaDevices.enumerateDevices());   // 名前は、許可の後で読める
     if (session !== cam.session) return;
     const ultra = cam.lenses.find((d) => isUltra(d.label));
-    if (!lensId && ultra) { cam.lens = ultra.deviceId; await open(ultra.deviceId); return; }
+    if (!lensId && ultra && !again) { cam.lens = ultra.deviceId; await open(ultra.deviceId); return; }
     showLenses();
     say("sub", ultra ? "" : "超広角カメラが見つかりません。近くでピントが合わないかもしれません");
     cam.movedAt = performance.now();
@@ -122,10 +123,10 @@ async function open(lensId) {
     };
     loop();
     newFace();
-    loadIris();
   } catch (e) {
     console.warn(e);
     if (session !== cam.session) return;
+    if (lensId && !again && e.name !== "NotAllowedError") { cam.lens = null; await open(null, true); return; }
     closeCamera();
     say("guide", "カメラを使えません");
     say("sub", e.name === "NotAllowedError" ? "カメラが許可されていません。アドレス欄の設定で許可して、ページを読み込み直してください" : "ページを読み込み直してください(" + e.name + ": " + e.message + ")");
@@ -156,12 +157,19 @@ function newFace() {
   made.then((model) => {
     if (gen === cam.built) cam.model = model;
     else if (!window.__FACE_FAKE__) model.close();
-  }).catch((e) => { console.warn(e); say("sub", "顔を探す部品を読み込めません: " + e.message); });
+  }).catch((e) => {
+    console.warn(e);
+    if (gen !== cam.built) return;
+    say("sub", "顔を探す部品を読み込めません: " + e.message);
+    const session = cam.session;
+    setTimeout(() => { if (session === cam.session && gen === cam.built) newFace(); }, 3000);
+  });
+  loadIris();
 }
 function loadIris() {
   if (cam.iris) return;
   const made = window.__FACE_FAKE__ ? Promise.resolve(window.__IRIS_FAKE__ || null) : createIris();
-  made.then((iris) => (cam.iris = iris)).catch((e) => { console.warn(e); cam.irisError = e.message; });
+  made.then((iris) => { cam.iris = iris; cam.irisError = ""; }).catch((e) => { console.warn(e); cam.irisError = e.message; });
 }
 // まだ撮っていない目から撮り始める状態にする
 function fresh() {
@@ -336,12 +344,12 @@ async function withIris(m, vw, vh) {
 // 良いコマの、目のまわりを画素そのままで取っておく(何コマも重ねない)
 const spare = canvas();
 function grab(m, sharp) {
-  const c = spare, w = Math.round(m.width * EYE.width), h = Math.round(m.width * EYE.height);
+  const c = spare, w = Math.min(video.videoWidth, Math.round(m.width * EYE.width)), h = Math.min(video.videoHeight, Math.round(m.width * EYE.height));
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const g = c.getContext("2d");
   g.clearRect(0, 0, w, h);
-  // 映像の外にはみ出す時は、枠を内側へずらす(目は広い枠の中に残る)
-  const fit = (start, size, limit) => (size <= limit ? Math.max(0, Math.min(start, limit - size)) : start);
+  // 映像の外にはみ出す時は、枠を内側へずらす。映像より大きい枠は、映像の大きさにする(黒い帯を入れない)
+  const fit = (start, size, limit) => Math.max(0, Math.min(start, limit - size));
   const gx = fit(Math.round(m.center.x - w / 2), w, video.videoWidth), gy = fit(Math.round(m.center.y - h / 2), h, video.videoHeight);
   const [image, sx, sy] = area(gx, gy, w, h);
   g.drawImage(image, sx, sy, w, h, 0, 0, w, h);
@@ -426,7 +434,8 @@ function capture() {
       }
       shutter();
       // 合格していない画像は、切り詰めずに、そのままの広さで残す(目が欠けないように)
-      const kept = problem ? { canvas: out, width: Math.round(best.size), contour } : aligned(out, contour);
+      const span = contour ? Math.hypot(contour.inner.x - contour.outer.x, contour.inner.y - contour.outer.y) : best.size;
+      const kept = problem ? { canvas: out, width: Math.round(span), contour } : aligned(out, contour);
       done(side, { ...kept, open: best.open, note: problem });
     }, 0);
   }, 30);
@@ -497,10 +506,11 @@ function showEye(side) {
 }
 // 保存は、ボタンを押した時だけ
 function save(side) {
-  if (!eyes[side]) return;
-  eyes[side].canvas.toBlob(async (blob) => {
+  const eye = eyes[side];
+  if (!eye) return;
+  eye.canvas.toBlob(async (blob) => {
     if (!blob) return;
-    const name = "eye_" + FILE[side] + "_" + eyes[side].time + ".png", file = new File([blob], name, { type: "image/png" });
+    const name = "eye_" + FILE[side] + "_" + eye.time + ".png", file = new File([blob], name, { type: "image/png" });
     if (navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; }
     }
@@ -514,10 +524,16 @@ function save(side) {
 for (const side of ORDER) $("save" + side).addEventListener("click", () => save(side));
 $("start").addEventListener("click", begin);
 document.addEventListener("pointerdown", () => { if (cam.stream && video.paused) video.play().catch(() => {}); if (cam.started) sound.ctx?.resume(); });
+// カメラを開き直して、今どちらの目を撮るかを声で言う
+function reopen() {
+  sound.ctx?.resume();
+  open(cam.lens).then(() => { if (cam.started && cam.stream) intro(cam.side === "R" ? "done_L" : "start_L"); });
+}
 $("retry").addEventListener("click", () => {
-  for (const side of ORDER) { eyes[side] = null; $("eye" + side).hidden = true; }
+  // 撮り終えた後の撮り直しは、両目とも消す。カメラの不調で押した時は、撮れた目を残す
+  if (!nextSide()) for (const side of ORDER) { eyes[side] = null; $("eye" + side).hidden = true; }
   scrollTo(0, 0);
-  if (!cam.stream || cam.stream.getVideoTracks()[0]?.readyState !== "live") { open(cam.lens).then(() => { if (cam.started) intro("start_L"); }); return; }
+  if (!cam.stream || cam.stream.getVideoTracks()[0]?.readyState !== "live") { reopen(); return; }
   clearTimeout(cam.offTimer);
   fresh();
   newFace();
@@ -527,7 +543,7 @@ $("retry").addEventListener("click", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) closeCamera();
-  else if (nextSide()) open(cam.lens);
+  else if (nextSide()) reopen();
 });
 $("version").textContent = "版: " + VERSION;
 window.__eye = () => ({ camera: !!cam.stream, lens: cam.lens, side: cam.side, started: cam.started, iris: !!cam.iris, fix: cam.fix, frames: cam.frames, built: cam.built, eyes: Object.fromEntries(Object.entries(eyes).map(([k, v]) => [k, v && v.width])), contour: eyes.L?.contour || null });

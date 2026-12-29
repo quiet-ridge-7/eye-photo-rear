@@ -249,7 +249,7 @@ export function refine(rgba, w, h, outline, irisPoints = null, opt = FIT) {
     return { u, v, fitted: true, cut, upper: points(top), lower: points(bottom) };
   };
   const west = corner(-1, left), east = corner(1, right);
-  if (!(east.u - west.u > R)) return null;
+  if (!(east.u - west.u > R && west.u < 0 && east.u > 0)) return null;
   // まぶたの曲線は、拾った点と、両端(目尻、目頭)を通るように当てる
   const through = (lidCurve, name) => {
     const inner = (t) => t * R > west.u + 0.15 * R && t * R < east.u - 0.15 * R;

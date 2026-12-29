@@ -7,6 +7,7 @@ check("A2 輪郭が出ない時は、撮り直し", verdict(null, 800, 3024, 403
 check("A3 端が切れていたら、そう言う", verdict(eye(900, true), 800, 3024, 4032) === "cut");
 check("A4 小さい時は「近づけて」、大きすぎる時は「離して」", verdict(eye(400), 400, 3024, 4032) === "near" && verdict(eye(2400), 1800, 3024, 4032) === "far");
 check("A5 撮る前の大きさと違いすぎる結果は信じない", verdict(eye(300), 800, 3024, 4032) === "retry" && verdict(eye(1900), 800, 3024, 4032) === "retry");
+check("A7 線から端が決まらなかった時は、撮り直し", verdict({ ...eye(900), fitted: false }, 800, 3024, 4032) === "retry");
 const near = (p, x, y) => Math.abs(p.x - x) < 1 && Math.abs(p.y - y) < 1;
 for (const [name, a, b] of [["傾いていても", { x: 200, y: 300 }, { x: 800, y: 420 }], ["目尻が右でも", { x: 800, y: 380 }, { x: 200, y: 300 }]]) {
   const p = plan(a, b), c = moved({ points: [a, b], outer: a, inner: b, iris: { x: 500, y: 350, r: 90 }, pupil: null }, p.map);
