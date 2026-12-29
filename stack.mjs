@@ -24,13 +24,14 @@ export function align(ref, img, w, h, search = STACK.search) {
       if (err < best.err) best = { dx, dy, err };
     }
   };
-  scan(0, 0, search, 3, 4);
+  const rough = Math.max(4, Math.round(w / 250)), close = Math.max(2, Math.round(w / 500));   // 大きい画像では間引く
+  scan(0, 0, search, 3, rough);
   const coarse = best; best = { ...coarse, err: Infinity };
-  scan(coarse.dx, coarse.dy, 2, 1, 2);
+  scan(coarse.dx, coarse.dy, 2, 1, close);
   const { dx, dy, err } = best;
   const fine = (before, after) => { const d = before - 2 * err + after; return d > 0 ? Math.max(-0.5, Math.min(0.5, (before - after) / (2 * d))) : 0; };
-  const sx = Math.abs(dx) < search ? fine(error(dx - 1, dy, 2), error(dx + 1, dy, 2)) : 0;
-  const sy = Math.abs(dy) < search ? fine(error(dx, dy - 1, 2), error(dx, dy + 1, 2)) : 0;
+  const sx = Math.abs(dx) < search ? fine(error(dx - 1, dy, close), error(dx + 1, dy, close)) : 0;
+  const sy = Math.abs(dy) < search ? fine(error(dx, dy - 1, close), error(dx, dy + 1, close)) : 0;
   return { dx: dx + sx, dy: dy + sy, err };
 }
 

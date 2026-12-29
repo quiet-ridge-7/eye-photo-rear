@@ -6,9 +6,9 @@ import { STACK, stack } from "./stack.mjs";
 import { rearCameras, isUltra } from "./check.mjs";
 import { where, misplaced, createAnnouncer } from "./guide.mjs";
 
-export const VERSION = "R2";
+export const VERSION = "R3";
 // ★ 仮の値(実機で調整する)。接写なので、内側カメラより近くまで寄ってもらう
-const RULE = { ...JUDGE, minWidth: 0.18, near: 0.28, move: 0.15, waitNearMs: 700, waitFarMs: 2500 };
+const RULE = { ...JUDGE, minWidth: 0.18, near: 0.28, move: 0.15, waitNearMs: 700, waitFarMs: 2500, sharp: 0.9 };
 const SAME = { width: 1, open: 0, x: 0, y: 0 };   // 目のモデルを顔の点と比べられなかった時は、そのまま使う
 
 const $ = (id) => document.getElementById(id);
@@ -23,6 +23,7 @@ const near = canvas(), nctx = near.getContext("2d");     // 目の周りを、�
 const part = canvas(), partctx = part.getContext("2d");  // near を、small と同じ細かさに縮めたもの
 look.width = lookMid.width = windowSize().w; look.height = lookMid.height = windowSize().h;
 probe.width = probeMid.width = 240; probe.height = probeMid.height = Math.round(240 * RULE.ratio);
+const FOCUS_WIDTH = 0.4;   // ぼけを調べる中央の四角の幅(目の横幅の何倍か)。縮めすぎると、少しのぼけが分からない
 lctx.imageSmoothingQuality = lmctx.imageSmoothingQuality = "high";
 
 const ORDER = ["L", "R"], NAME = { L: "左目", R: "右目" }, FILE = { L: "left", R: "right" };
@@ -260,7 +261,7 @@ async function frameStep(session) {
   if (cam.busy || now < cam.waitUntil) return;
   let sharp = null;
   if (m?.inside && m.tracked && m.open !== null && m.open >= RULE.open * STACK.open) {
-    const w = m.width * RULE.view, h = w * RULE.ratio;
+    const w = m.width * FOCUS_WIDTH, h = w * RULE.ratio;
     const [image, sx, sy] = area(m.center.x - w / 2, m.center.y - h / 2, w, h);
     pmctx.clearRect(0, 0, probe.width, probe.height);
     pmctx.drawImage(image, sx, sy, w, h, 0, 0, probe.width, probe.height);
@@ -334,7 +335,9 @@ function grab(m, sharp) {
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const g = c.getContext("2d");
   g.clearRect(0, 0, w, h);
-  const [image, sx, sy] = area(Math.round(m.center.x - w / 2), Math.round(m.center.y - h / 2), w, h);
+  // 映像の外にはみ出す時は、枠を内側へずらす(目は広い枠の中に残る)
+  const fit = (start, size, limit) => (size <= limit ? Math.max(0, Math.min(start, limit - size)) : start);
+  const [image, sx, sy] = area(fit(Math.round(m.center.x - w / 2), w, video.videoWidth), fit(Math.round(m.center.y - h / 2), h, video.videoHeight), w, h);
   g.drawImage(image, sx, sy, w, h, 0, 0, w, h);
   return { canvas: c, pad, size: m.width, width: Math.round(m.width), open: m.open, sharp };
 }

@@ -98,6 +98,8 @@ try {
   await scene({ noface: false, cx: 720 }); await forget();
   const got = await until(`!!window.__eye().eyes.L`, 9000);
   check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && Math.abs((await st()).eyes.L - 420) <= 4 && (await st()).used === 3, JSON.stringify([await st(), await said()]));
+  const size = await ev(`[document.getElementById("rawL").width, document.getElementById("rawL").height]`);
+  check("T20 切り取る範囲は、目の横幅の約 2 倍(目全体に余白がある)", Math.abs(size[0] - 840) <= 8 && Math.abs(size[1] - 504) <= 8, JSON.stringify(size));
   check("T9 案内を言い終わるまで、右目は撮らない", (await st()).side === "R" && (await st()).eyes.R === null);
   check("T10 続けて右目も撮れて、終わりの案内(カメラは撮り直しに備えて動いたまま)", await until(`!!window.__eye().eyes.R`, 15000) && await heard("done_all") && (await st()).camera && await ev(`document.getElementById("camera").hidden && !document.getElementById("retry").hidden && !document.getElementById("eyeR").hidden`), JSON.stringify([await st(), await said()]));
   check("T11 スマホの幅で、横にはみ出さない", await ev(`document.documentElement.scrollWidth <= window.innerWidth`));

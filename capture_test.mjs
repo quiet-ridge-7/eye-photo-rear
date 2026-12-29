@@ -43,6 +43,8 @@ check("C17 くっきりさを調べないコマでも、撮る", unmeasured.some
 const v = createJudge(); [0, 100, 200, 300, 400].forEach((t) => v.update(t, m(), 100));
 const after = Array.from({ length: 20 }, (_, i) => v.update(500 + i * 100, m({ w: 300 }), null));
 check("C18 調べたコマの後に、調べないコマが来ても、ぼけ扱いにしない", after.slice(-5).every((r) => r.why === "hold") && after.some((r) => r.done), JSON.stringify(after.at(-1)));
+const n = createJudge(); [0, 100, 200, 300].forEach((t) => n.update(t, m({ open: 0.4 }), 100));
+check("C19 少し閉じ気味でも、はっきりくっきりしたコマには持ち替える", n.update(400, m({ open: 0.35 }), 130).keep && !n.update(500, m({ open: 0.3 }), 135).keep);
 const flat = new Uint8ClampedArray(20 * 20 * 4).fill(128), sharp = flat.map((v, i) => (Math.floor(i / 4) % 2 ? 255 : 0));
 check("C9 くっきりさは、模様がある方が大きい", sharpness(sharp, 20, 20) > sharpness(flat, 20, 20));
 console.log(ng ? "\n失敗: " + ng : "\nすべて OK");

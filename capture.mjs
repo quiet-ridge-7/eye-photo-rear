@@ -5,8 +5,8 @@ export const EYES = {
   L: { a: 362, b: 263, outline: [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398] },
 };
 export const EYE = {
-  width: 1.4,    // 切り出す幅(目頭から目尻の何倍か)
-  height: 0.8,   // 切り出す高さ(同じく)
+  width: 2.0,    // 切り出す幅(目頭から目尻の何倍か)。接写は測り違いがあるので、広めに取る
+  height: 1.2,   // 切り出す高さ(同じく)
 };
 export const JUDGE = {      // ★ すべて仮の値(実機で調整する)
   minWidth: 0.12,           // 目の横幅が、映像の短い辺のこの割合以上(顔からおよそ 20cm より近い)
@@ -83,7 +83,8 @@ export function createJudge(opt = JUDGE) {
       const progress = () => Math.min(1, (t - since) / wait());
       if (sharp !== null && sharp < (best?.sharp || peak) * opt.sharp) return out("blur", best ? { progress: progress(), done: t - since >= wait() } : {});
       const bigger = !best || m.width > top * (1 + opt.bigger);
-      const keep = bigger || (m.width >= top * (1 - opt.bigger) && better({ open: m.open, sharp: sharp ?? 0 }, best));
+      const clearer = !!best?.sharp && sharp !== null && sharp > best.sharp * 1.1;
+      const keep = bigger || (m.width >= top * (1 - opt.bigger) && (clearer || better({ open: m.open, sharp: sharp ?? 0 }, best)));
       if (keep) best = { open: m.open, sharp: sharp ?? 0 };
       if (bigger) { top = m.width; since = t; }
       return { why: "hold", progress: progress(), keep, done: t - since >= wait() };
