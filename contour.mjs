@@ -7,7 +7,14 @@ export const FIT = {
   edge: 0.02,              // 目の端が、画像の端からこの割合より近ければ「切れている」
   pupil: [0.13, 0.5],      // 瞳の半径の範囲(黒目の半径の何倍か)
   pupilMin: 6,             // 瞳の縁の明るさの差がこれ未満なら、見分けられないとする
-  dark: 0.66,              // 目頭・目尻の判定: 周りの皮膚の明るさの、この割合より暗い所は目の中
+  // 目尻、目頭を決める「まぶたの境目の線」のたどり方
+  tau: 0.5,                // この強さ(0〜1)より強い境目をたどると得、弱いと損
+  bend: 0.4,               // 線の向きが変わる時の損(大きいほど、まっすぐ)
+  meet: 0.1,               // 上下の線の間が、黒目の半径のこの割合より狭くなった所が端
+  near: 0.25,              // 黒目の近くでは、まぶたの曲線から内側へ、黒目の半径のこの割合までしか入らない
+  until: 1.2,              // それを守るのは、黒目の中心からこの距離(半径の何倍)まで
+  wide: 0.8,               // かつ、上下の曲線がこれ以上離れている所だけ
+  bound: 0.2,              // 下の線は上へ、上の線は下へ、行き過ぎない(黒目の半径の何倍まで)
 };
 
 // 画素を k×k ずつ平均して縮め、明るさと赤の面を作る
@@ -181,44 +188,78 @@ export function refine(rgba, w, h, outline, irisPoints = null, opt = FIT) {
   };
   const lower = lid(1, [1, 2, 3, 4, 5, 6, 7]), upper = lid(-1, [9, 10, 11, 12, 13, 14, 15]);
 
-  // 目尻、目頭: 上下の放物線が交わる所まで。ただし、目の中の暗い部分がそこより手前で終わるなら、そこまで
-  const level = (u, v) => { const p = xy(u, v); return sample(img.gray, img.w, img.h, p.x, p.y); };
-  const darkest = (u) => {   // その縦の列で、まぶたの間のいちばん暗い所と、周りの皮膚との明るさの比
-    const top = upper.parabola(u), bottom = lower.parabola(u), a = Math.min(top, bottom) - 0.12 * R, b = Math.max(top, bottom) + 0.12 * R;
-    let low = Infinity, at = null;
-    for (let v = a; v <= b; v += 1) { const g = level(u, v); if (g < low) { low = g; at = v; } }
-    const skin = [a - 0.45 * R, a - 0.25 * R, b + 0.25 * R, b + 0.45 * R].map((v) => level(u, v)).filter((g) => g === g).sort((p, q) => p - q);
-    return at === null || !skin.length ? null : { v: at, ratio: (low + 8) / (skin[skin.length >> 1] + 8) };
+  // 目尻、目頭: 上下のまぶたの境目の線を、黒目の上下から外へたどり、2本が合わさる点
+  const starts = { "-1": upper.parabola(0), 1: lower.parabola(0) }, mid = (starts[1] + starts[-1]) / 2;
+  const V = Math.round(2.2 * R), N = 2 * V + 1, reach = Math.round(4.2 * R), SLOPE = 2, SLOPES = 2 * SLOPE + 1;
+  // 境目の強さ(0〜1)。sign<0 は上まぶた、sign>0 は下まぶた。画像の外は NaN
+  const strength = (u, v, sign) => {
+    if (Math.hypot(u, v) < 1.1 * R && Math.abs(v) < 0.57 * Math.hypot(u, v)) return opt.tau * 0.8;   // 黒目の左右の縁と中は、まぶたの線にしない
+    const got = step(u, v, sign);
+    return got === got ? Math.min(1, got / 30) : NaN;
   };
-  const corner = (side, seed) => {
-    let cross = null, prev = lower.parabola(0) - upper.parabola(0);
-    for (let u = side; Math.abs(u) <= 4 * R; u += side) {
-      const open = lower.parabola(u) - upper.parabola(u);
-      if (prev > 0 && open <= 0) { cross = u - side + side * (prev / (prev - open)); break; }
-      prev = open;
+  // 外へ1列ずつ進みながら、そこまでで一番得な線を覚える(向きの変わり方は小さく)
+  const trace = (dir, sign) => {
+    const values = [], from = [];
+    let prev = new Float32Array(N * SLOPES).fill(-1e9);
+    const v0 = Math.max(-V, Math.min(V, Math.round(starts[sign])));
+    for (let t = 0; t < SLOPES; t++) prev[(v0 + V) * SLOPES + t] = 0;
+    for (let i = 1; i <= reach; i++) {
+      const next = new Float32Array(N * SLOPES).fill(-1e9), back = new Int32Array(N * SLOPES).fill(-1);
+      for (let j = 0; j < N; j++) {
+        const v = j - V;
+        if (sign > 0 ? v < mid - opt.bound * R : v > mid + (opt.bound + 0.25) * R) continue;
+        const u = dir * i;   // 白目の中を通って、反対のまぶたへ上らないように
+        if (i <= opt.until * R && lower.parabola(u) - upper.parabola(u) > opt.wide * R && (sign > 0 ? v < lower.parabola(u) - opt.near * R : v > upper.parabola(u) + opt.near * R)) continue;
+        const got = strength(u, v, sign);
+        if (got !== got) continue;
+        for (let t = 0; t < SLOPES; t++) {
+          const before = j - (t - SLOPE);
+          if (before < 0 || before >= N) continue;
+          let best = -1e9, who = -1;
+          for (let q = 0; q < SLOPES; q++) { const c = prev[before * SLOPES + q] - opt.bend * Math.abs(t - q) ** 1.5; if (c > best) { best = c; who = q; } }
+          if (best <= -1e8) continue;
+          next[j * SLOPES + t] = best + got - opt.tau - 0.02 * Math.abs(t - SLOPE);
+          back[j * SLOPES + t] = before * SLOPES + who;
+        }
+      }
+      values.push(next); from.push(back); prev = next;
     }
-    const limit = cross ?? side * 4 * R, fallback = cross ?? uv(seed).u;
-    let last = null, missed = 0, cut = false;
-    for (let u = side * 1.2 * R; Math.abs(u) <= Math.abs(limit); u += side) {
-      const got = darkest(u);
-      if (got === null) { cut = true; break; }   // 画像の外まで目が続いている
-      if (got.ratio < opt.dark) { last = { u, v: got.v }; missed = 0; } else if (++missed > 0.18 * R) break;
+    return { values, from };
+  };
+  const corner = (dir, seed) => {
+    const up = trace(dir, -1), low = trace(dir, 1);
+    let best = -1e9, end = null;
+    for (let i = Math.round(1.1 * R); i <= reach; i++) for (let j = 0; j < N; j++) {   // 上下の線が同じ点に着く所で、得の合計が一番大きい所
+      let a = -1e9, at = 0, b = -1e9, bt = 0;
+      for (let t = 0; t < SLOPES; t++) {
+        const p = j * SLOPES + t;
+        if (up.values[i - 1][p] > a) { a = up.values[i - 1][p]; at = p; }
+        if (low.values[i - 1][p] > b) { b = low.values[i - 1][p]; bt = p; }
+      }
+      if (a > -1e8 && b > -1e8 && a + b > best) { best = a + b; end = { i, at, bt }; }
     }
-    const meet = { u: fallback, v: (lower.parabola(fallback) + upper.parabola(fallback)) / 2, fitted: cross !== null };
-    if (cut) return { ...meet, fitted: false, cut: true };
-    return last && Math.abs(limit - last.u) > 0.12 * R ? { ...last, fitted: true } : meet;
+    if (!end) { const u = uv(seed).u; return { u, v: mid, fitted: false, upper: [], lower: [] }; }
+    const back = (line, state) => { const path = []; for (let i = end.i - 1; i >= 0; i--) { path[i] = Math.floor(state / SLOPES) - V; state = line.from[i][state]; } return path; };
+    const top = back(up, end.at), bottom = back(low, end.bt);
+    let stop = end.i - 1;   // 端は、上下の線が最初に合わさる所
+    for (let i = Math.round(0.6 * R); i < end.i; i++) if (bottom[i] - top[i] <= opt.meet * R + 1) { stop = i; break; }
+    const u = dir * (stop + 1), v = (top[stop] + bottom[stop]) / 2;
+    const cut = [3, 6].some((more) => { const p = xy(u + dir * more, v); return sample(img.gray, img.w, img.h, p.x, p.y) !== sample(img.gray, img.w, img.h, p.x, p.y); });
+    const points = (path) => path.slice(0, stop + 1).map((value, i) => [(dir * (i + 1)) / R, value / R]);
+    return { u, v, fitted: true, cut, upper: points(top), lower: points(bottom) };
   };
   const west = corner(-1, left), east = corner(1, right);
   if (!(east.u - west.u > R)) return null;
   // まぶたの曲線は、拾った点と、両端(目尻、目頭)を通るように当てる
-  const through = (lidCurve) => {
-    const list = lidCurve.picked.filter(([t]) => t * R > west.u + 0.15 * R && t * R < east.u - 0.15 * R);
+  const through = (lidCurve, name) => {
+    const inner = (t) => t * R > west.u + 0.15 * R && t * R < east.u - 0.15 * R;
+    const list = [...lidCurve.picked.filter(([t]) => Math.abs(t) < 1 && inner(t)), ...[...west[name], ...east[name]].filter(([t]) => Math.abs(t) >= 1 && inner(t))];
     if (list.length < 8) return lidCurve.parabola;
     const ends = [west, east].flatMap((c) => Array.from({ length: 6 }, () => [c.u / R, c.v / R]));
     const f = fitRobust([...list, ...ends], 4, 0.04);
     return (u) => f(u / R) * R;
   };
-  lower.smooth = through(lower); upper.smooth = through(upper);
+  lower.smooth = through(lower, "lower"); upper.smooth = through(upper, "upper");
   // 曲線の端を、目尻と目頭につなぐ
   const along = (lidCurve, u) => {
     const end = u < 0 ? west : east, t = Math.min(1, Math.abs(u / end.u));

@@ -59,6 +59,12 @@ for (const [name, x0, x1] of [["左の端", 420, 1400], ["右の端", 0, 980]]) 
 }
 const whole = eye();
 check("目が全部入っている時は、切れているとしない", refine(whole.rgba, W, H, whole.model).cut === false);
+// 目のモデルが端の位置を大きく間違えても、まぶたの境目の線から端を決める
+for (const k of [0.75, 1.2]) {
+  const t = eye(), off = t.model.map((p) => ({ x: 700 + (p.x - 700) * k, y: p.y })), c = refine(t.rgba, W, H, off);
+  const before = Math.max(far(off[0], t.points[0]), far(off[8], t.points[8])), after = Math.max(far(c.outer, t.points[0]), far(c.inner, t.points[8]));
+  check("モデルの端が大きくずれていても、線から端が決まる(前 " + before.toFixed(0) + " → 後 " + after.toFixed(0) + " 画素)", after <= 18, JSON.stringify([c.outer, c.inner]));
+}
 const none = eye({ plain: true }), r = refine(none.rgba, W, H, none.model);
 check("瞳が黒目と見分けられない時は、瞳を出さない", r.pupil === null && !!r.iris, JSON.stringify(r.pupil));
 console.log(ng ? "\n失敗: " + ng : "\nすべて OK");

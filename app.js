@@ -7,7 +7,7 @@ import { where, misplaced, createAnnouncer } from "./guide.mjs";
 import { refine } from "./contour.mjs";
 import { verdict, plan, moved } from "./align.mjs";
 
-export const VERSION = "R7";
+export const VERSION = "R8";
 // ★ 仮の値(実機で調整する)。接写なので、内側カメラより近くまで寄ってもらう
 const RULE = { ...JUDGE, minWidth: 0.18, near: 0.25, move: 0.15, waitNearMs: 700, waitFarMs: 2500, sharp: 0.9, open: 0.4 };
 const RETRIES = 2;            // 撮ったコマが合格しない時に撮り直す回数。それでもだめな時は、理由を書いて残す
