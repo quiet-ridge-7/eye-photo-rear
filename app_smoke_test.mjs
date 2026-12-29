@@ -51,7 +51,9 @@ try {
       const draw = () => { const s = window.__scene; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "rgb(200,160,135)"; g.fillRect(0, 0, 1440, 1920);
         g.translate(s.cx, s.cy); g.scale(s.zoom, s.zoom);
         for (const [dx, dy, r, col] of [[-190, 70, 30, "#5a3b30"], [140, 110, 22, "#7a5040"], [-80, -150, 18, "#402820"], [210, -60, 28, "#8a6050"], [40, 160, 16, "#503028"]]) { g.fillStyle = col; g.beginPath(); g.arc(dx, dy, r, 0, 7); g.fill(); }
-        g.fillStyle = "#ff0000"; g.beginPath(); g.arc(0, 0, 70, 0, 7); g.fill(); g.fillStyle = "#000"; for (let i = -190; i <= 190; i += 16) g.fillRect(i, -100, 6, 28); };
+        const hw = s.w / 2, hh = s.open * s.w / 2, lids = () => { g.beginPath(); g.moveTo(-hw, 0); g.quadraticCurveTo(0, -2 * hh, hw, 0); g.quadraticCurveTo(0, 2 * hh, -hw, 0); g.closePath(); };
+        g.save(); lids(); g.fillStyle = "#e6ded8"; g.fill(); g.clip(); g.fillStyle = "#ff0000"; g.beginPath(); g.arc(0, 0, 70, 0, 7); g.fill(); g.fillStyle = "#000"; g.beginPath(); g.arc(0, 0, 28, 0, 7); g.fill(); g.restore();
+        lids(); g.lineWidth = 6; g.strokeStyle = "#46281e"; g.stroke(); g.fillStyle = "#000"; for (let i = -190; i <= 190; i += 16) g.fillRect(i, -100, 6, 28); };
       draw(); setInterval(draw, 40); const s = k.captureStream(25); window.__tracks.push(...s.getTracks()); return s; };
     if (location.search.includes("fake")) window.__FACE_FAKE__ = { detectForVideo() {
       const s = window.__scene; if (s.noface) return { faceLandmarks: [] };
@@ -100,6 +102,8 @@ try {
   check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && Math.abs((await st()).eyes.L - 420) <= 4 && (await st()).used === 3, JSON.stringify([await st(), await said()]));
   const size = await ev(`[document.getElementById("rawL").width, document.getElementById("rawL").height]`);
   check("T20 切り取る範囲は、目の横幅の約 2 倍(目全体に余白がある)", Math.abs(size[0] - 840) <= 8 && Math.abs(size[1] - 504) <= 8, JSON.stringify(size));
+  const c = (await st()).contour, d = (p, x, y) => Math.hypot(p.x - x, p.y - y);
+  check("T21 輪郭を重ねた画像に、目尻・目頭と黒目、瞳が、描いた位置に出る", !!c && c.points.length === 16 && Math.min(d(c.outer, 210, 252), d(c.inner, 210, 252)) <= 20 && Math.min(d(c.outer, 630, 252), d(c.inner, 630, 252)) <= 20 && d(c.iris, 420, 252) <= 10 && Math.abs(c.iris.r - 70) <= 10 && !!c.pupil && Math.abs(c.pupil.r - 28) <= 8, JSON.stringify(c));
   check("T9 案内を言い終わるまで、右目は撮らない", (await st()).side === "R" && (await st()).eyes.R === null);
   check("T10 続けて右目も撮れて、終わりの案内(カメラは撮り直しに備えて動いたまま)", await until(`!!window.__eye().eyes.R`, 15000) && await heard("done_all") && (await st()).camera && await ev(`document.getElementById("camera").hidden && !document.getElementById("retry").hidden && !document.getElementById("eyeR").hidden`), JSON.stringify([await st(), await said()]));
   check("T11 スマホの幅で、横にはみ出さない", await ev(`document.documentElement.scrollWidth <= window.innerWidth`));
@@ -127,6 +131,7 @@ try {
   check("T15 本物の顔の部品が読み込めて、映像を調べる", await until(`/顔が見つかりません/.test(document.getElementById("sub").textContent)`, 30000), await text("sub"));
   check("T16 本物の目のモデルも読み込まれる", await until(`window.__eye().iris`, 30000), await text("camInfo"));
 
+  check("T22 本物の目のモデルは、16点と黒目の5点を出す", await ev(`(async () => { const { createIris } = await import("./iris.mjs"), c = document.createElement("canvas"); c.width = 640; c.height = 480; c.getContext("2d").fillRect(0, 0, 640, 480); const r = await (await createIris()).run(c, { x: 320, y: 240, width: 100, angle: 0 }, "R", 640, 480); return !!r && r.outline.length === 16 && r.irisPoints.length === 5; })()`));
   await open("?fake=1&deny=1");
   check("T17 カメラが許可されない時は、知らせる", await until(`/許可されていません/.test(document.getElementById("sub").textContent)`, 5000), await text("sub"));
   const real = errors.filter((e) => !/^(INFO:|[IW]\d{4} )/.test(e) && !e.includes("odml.pa.googleapis.com"));

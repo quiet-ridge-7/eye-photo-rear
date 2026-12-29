@@ -26,3 +26,4 @@ canvas { display: block; width: 100%; height: auto; background: var(--panel); bo
 #times { white-space: pre-line; font-size: 14px; }
 button.sub.on { border-color: var(--accent); border-width: 2px; }
 #start { font-size: 22px; padding: 18px 8px; margin: 10px 0; }
+.line { margin-top: 10px; }

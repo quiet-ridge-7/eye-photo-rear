@@ -33,14 +33,19 @@
         <canvas id="rawL"></canvas>
         <p id="infoL" class="note"></p>
         <button id="saveL" type="button">左目を保存</button>
+        <canvas id="lineL" class="line" role="img" aria-label="左目の輪郭"></canvas>
+        <p id="shapeL" class="note"></p>
       </div>
       <div id="eyeR" class="eye" hidden>
         <h2>右目</h2>
         <canvas id="rawR"></canvas>
         <p id="infoR" class="note"></p>
         <button id="saveR" type="button">右目を保存</button>
+        <canvas id="lineR" class="line" role="img" aria-label="右目の輪郭"></canvas>
+        <p id="shapeR" class="note"></p>
       </div>
     </section>
+    <p id="legend" class="note">下の画像の線は、画像処理で求めた推定です(ずれることがあります)。黄: 目尻と目頭、緑: まぶたの16点、青: 黒目、橙: 瞳。</p>
     <button id="retry" type="button" hidden>撮り直す</button>
     <footer><span id="version"></span></footer>
   </main>

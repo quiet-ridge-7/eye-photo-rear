@@ -6,15 +6,17 @@ export const IRIS = { size: 64, scale: 2.3 };   // モデルに入れる画素�
 const RING = [0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 14, 13, 12, 11, 10, 9];
 
 // out: モデルの出力(64×64 の中の x, y, z の並び)。at: 切り出した四角(中心、目の幅、傾き)。side: 使う人の "R" / "L"
-export function toOutline(out, at, side, vw, vh) {
+export function toOutline(out, at, side, vw, vh, iris = null) {
   const flip = side === "L", cos = Math.cos(at.angle), sin = Math.sin(at.angle), length = at.width * IRIS.scale;
-  const points = RING.map((i) => {
-    const u = flip ? IRIS.size - out[i * 3] : out[i * 3], x = (u / IRIS.size - 0.5) * length, y = (out[i * 3 + 1] / IRIS.size - 0.5) * length;
+  const place = (list, i) => {
+    const u = flip ? IRIS.size - list[i * 3] : list[i * 3], x = (u / IRIS.size - 0.5) * length, y = (list[i * 3 + 1] / IRIS.size - 0.5) * length;
     return { x: at.x + x * cos - y * sin, y: at.y + x * sin + y * cos };
-  });
+  };
+  const points = RING.map((i) => place(out, i));
   // a が絵の左側の端、b が右側の端(モデルの 0 番は目尻)
   const outer = points[0], inner = points[8], [a, b] = flip ? [inner, outer] : [outer, inner];
-  return fromPoints(a, b, points, vw, vh);
+  const found = fromPoints(a, b, points, vw, vh);
+  return found && iris ? { ...found, irisPoints: [0, 1, 2, 3, 4].map((i) => place(iris, i)) } : found;
 }
 
 // 顔が映っている間に、同じ目を「顔の点」と「目のモデル」の両方で測り、差を覚える
@@ -58,9 +60,9 @@ async function load() {
       const tensor = new Tensor(input, [1, IRIS.size, IRIS.size, 3]);
       const outputs = await model.run(tensor);
       tensor.delete();
-      let out = null;
-      for (const o of outputs) { const data = o.toTypedArray(); if (data.length === 213) out = Array.from(data); o.delete(); }
-      return out && toOutline(out, at, side, vw, vh);
+      let out = null, iris = null;   // 213: 目の輪郭とまゆの71点、15: 黒目の5点
+      for (const o of outputs) { const data = o.toTypedArray(); if (data.length === 213) out = Array.from(data); else if (data.length === 15) iris = Array.from(data); o.delete(); }
+      return out && toOutline(out, at, side, vw, vh, iris);
     },
   };
 }
