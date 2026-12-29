@@ -4,33 +4,44 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
-  <title>接写の確認</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>目の写真(外側カメラ)</title>
   <meta name="theme-color" content="#0b1622">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main>
-    <h1>接写の確認(外側カメラ)</h1>
-    <p class="note">外側のカメラが、数 cm まで寄ってもピントが合うかを確かめます。映像と写真はこの端末の中だけで扱い、送信しません。目で試す時は、端末を目に当てないでください。</p>
+    <h1>目の写真(外側カメラの接写)</h1>
+    <p class="note">「はじめる」を押してから、外側のカメラを自分の目に向けます。声の案内に合わせて動かすと、左目、右目の順に自動で撮ります。最初は 20〜30 cm 離して顔が映る所から始め、ゆっくり近づけます。端末を目に当てないでください。映像と写真はこの端末の中だけで扱い、送信しません。</p>
+    <button id="start" type="button">はじめる</button>
+    <p id="guide" aria-live="polite">左目を撮ります</p>
     <p id="sub" aria-live="polite">カメラを準備しています…</p>
-    <video id="video" autoplay playsinline muted></video>
-    <h2>中央の拡大(画素そのまま)</h2>
-    <canvas id="crop" width="600" height="600" role="img" aria-label="中央を拡大した映像"></canvas>
-    <p id="focus"></p>
-    <p id="info" class="note"></p>
-    <div id="lenses"></div>
-    <button id="shoot" type="button" disabled>5秒後に撮る</button>
-    <p class="note">押してから外側のカメラを目や指に近づけます。1秒ごとに音が鳴り、最後に高い音がして撮れます。</p>
-    <section id="result" hidden>
-      <h2>撮った画像(中央を画素そのまま)</h2>
-      <canvas id="near" width="600" height="600"></canvas>
-      <p id="shotInfo" class="note"></p>
-      <h2>全体</h2>
-      <canvas id="full"></canvas>
-      <button id="save" type="button">画像を保存</button>
+    <section id="camera">
+      <div id="stage">
+        <canvas id="zoom" width="720" height="504" role="img" aria-label="撮る目を拡大した映像"></canvas>
+        <canvas id="inset" width="240" height="320" hidden aria-hidden="true"></canvas>
+      </div>
+      <div id="bar"><i id="barFill"></i></div>
+      <p id="camInfo" class="note"></p>
+      <div id="lenses"></div>
     </section>
+    <video id="video" autoplay playsinline muted></video>
+    <section id="results">
+      <div id="eyeL" class="eye" hidden>
+        <h2>左目</h2>
+        <canvas id="rawL"></canvas>
+        <p id="infoL" class="note"></p>
+        <button id="saveL" type="button">左目を保存</button>
+      </div>
+      <div id="eyeR" class="eye" hidden>
+        <h2>右目</h2>
+        <canvas id="rawR"></canvas>
+        <p id="infoR" class="note"></p>
+        <button id="saveR" type="button">右目を保存</button>
+      </div>
+    </section>
+    <button id="retry" type="button" hidden>撮り直す</button>
     <footer><span id="version"></span></footer>
   </main>
   <script type="module" src="app.js"></script>

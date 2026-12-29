@@ -1,4 +1,4 @@
-// 画面の試験(ヘッドレス Edge)。カメラは作り物(この試験が描く模様)。本物の映像は使わない
+// 画面の試験(ヘッドレス Edge)。カメラは作り物(この試験が描く目の絵)。顔の点と目のモデルも作り物。本物の映像は使わない
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const EDGE = process.env.EDGE_PATH || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wav": "audio/wav", ".wasm": "application/wasm" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ng = 0;
 const check = (name, cond, detail = "") => { console.log((cond ? "OK " : "NG ") + name + (cond ? "" : "  <- " + detail)); if (!cond) ng++; };
@@ -21,7 +21,7 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const host = "127.0.0.1:" + server.address().port;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rearcam_smoke_"));
-const edge = spawn(EDGE, ["--headless=new", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
+const edge = spawn(EDGE, ["--headless=new", "--disable-gpu", "--no-first-run", "--autoplay-policy=no-user-gesture-required", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
 
 try {
   let port = 0, targets = null;
@@ -41,54 +41,95 @@ try {
   const ev = async (expression) => { const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }); if (r.result.exceptionDetails) throw new Error(expression.slice(0, 80) + " → " + JSON.stringify(r.result.exceptionDetails.exception?.description)); return r.result.result.value; };
   await send("Runtime.enable"); await send("Page.enable"); await send("Network.enable"); await send("Log.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  // カメラは 3 つ(前面、背面の広角、背面の超広角)。超広角の映像は細かい模様、広角はぼんやり
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `
-    window.__asked = []; window.__tracks = []; window.__tones = 0;
-    { const make = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function () { window.__tones++; return make.call(this); }; }
+    window.__scene = { cx: 720, cy: 960, w: 420, open: 0.3, zoom: 1, noface: true }; window.__tracks = [];
     const devices = [["front", "前面カメラ"], ["wide", "背面カメラ"], ["ultra", "背面超広角カメラ"]];
     navigator.mediaDevices.enumerateDevices = async () => devices.map(([deviceId, label]) => ({ kind: "videoinput", deviceId, label: window.__tracks.length ? label : "" }));
     navigator.mediaDevices.getUserMedia = async (c) => {
       if (location.search.includes("deny")) throw Object.assign(new Error("deny"), { name: "NotAllowedError" });
-      window.__asked.push(c.video);
-      const lens = c.video.deviceId?.exact || "wide", k = document.createElement("canvas"); k.width = 1440; k.height = 1920; const g = k.getContext("2d");
-      const draw = () => { g.fillStyle = "#b08070"; g.fillRect(0, 0, 1440, 1920); const step = lens === "ultra" ? 8 : 120; g.fillStyle = lens === "ultra" ? "#000" : "#a07868"; for (let x = 0; x < 1440; x += step) g.fillRect(x, 0, step / 2, 1920); g.fillStyle = "#ff0000"; g.fillRect(700, 940, 40, 40); };
-      draw(); setInterval(draw, 40); const s = k.captureStream(25);
-      Object.defineProperty(s.getVideoTracks()[0], "label", { value: devices.find((d) => d[0] === lens)[1] });
-      window.__tracks.push(...s.getTracks()); return s; };
+      const k = document.createElement("canvas"); k.width = 1440; k.height = 1920; const g = k.getContext("2d");
+      const draw = () => { const s = window.__scene; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "rgb(200,160,135)"; g.fillRect(0, 0, 1440, 1920);
+        g.translate(s.cx, s.cy); g.scale(s.zoom, s.zoom);
+        for (const [dx, dy, r, col] of [[-190, 70, 30, "#5a3b30"], [140, 110, 22, "#7a5040"], [-80, -150, 18, "#402820"], [210, -60, 28, "#8a6050"], [40, 160, 16, "#503028"]]) { g.fillStyle = col; g.beginPath(); g.arc(dx, dy, r, 0, 7); g.fill(); }
+        g.fillStyle = "#ff0000"; g.beginPath(); g.arc(0, 0, 70, 0, 7); g.fill(); g.fillStyle = "#000"; for (let i = -190; i <= 190; i += 16) g.fillRect(i, -100, 6, 28); };
+      draw(); setInterval(draw, 40); const s = k.captureStream(25); window.__tracks.push(...s.getTracks()); return s; };
+    if (location.search.includes("fake")) window.__FACE_FAKE__ = { detectForVideo() {
+      const s = window.__scene; if (s.noface) return { faceLandmarks: [] };
+      const list = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.5 })), w = s.w * s.zoom;
+      for (const ids of [[33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246], [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398]])
+        ids.forEach((p, i) => { list[p] = { x: (s.cx - (w / 2) * Math.cos((i * Math.PI) / 8)) / 1440, y: (s.cy + (s.open * w / 2) * Math.sin((i * Math.PI) / 8)) / 1920 }; });
+      return { faceLandmarks: [list] }; } };
+    if (location.search.includes("iris=1")) window.__IRIS_FAKE__ = { async run() {
+      const { fromPoints } = await import("./capture.mjs"), s = window.__scene, w = s.w * s.zoom;
+      const points = Array.from({ length: 16 }, (_, i) => ({ x: s.cx - (w / 2) * Math.cos((i * Math.PI) / 8), y: s.cy + (s.open * w / 2) * Math.sin((i * Math.PI) / 8) }));
+      return fromPoints(points[0], points[8], points, 1440, 1920); } };
   ` });
-  const open = async (query) => { await send("Page.navigate", { url: "http://" + host + "/" + query }); await sleep(900); };
-  const st = () => ev("window.__check()");
+  const open = async (query) => { await send("Page.navigate", { url: "http://" + host + "/" + query }); await sleep(1200); };
+  const st = () => ev("window.__eye()");
+  const said = () => ev("window.__said.join()");
   const text = (name) => ev(`document.getElementById("${name}").textContent`);
+  const click = (name) => ev(`document.getElementById("${name}").click(); true`);
+  const scene = (o) => ev(`Object.assign(window.__scene, ${JSON.stringify(o)}); true`);
   const until = async (expression, ms = 12000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await ev(expression)) return true; await sleep(100); } return false; };
+  const heard = (key, ms = 9000) => until(`window.__said.includes("${key}")`, ms);
+  const forget = () => ev("window.__said.length = 0; true");
   const shot = async (file) => { if (process.env.SHOT) fs.writeFileSync(path.join(process.env.SHOT, file), Buffer.from((await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true })).result.data, "base64")); };
 
+  await open("?fake=1");
+  await scene({ noface: false });
+  await sleep(2500);
+  check("T1 開くと超広角カメラが始まり、「はじめる」を押すまでは、声を出さず、撮らない", (await st()).camera && (await st()).lens === "ultra" && (await said()) === "" && (await st()).eyes.L === null && /はじめる/.test(await text("sub")), JSON.stringify([await st(), await said(), await text("sub")]));
+  check("T2 背面の 2 つのカメラだけを選べて、超広角に印", await ev(`[...document.querySelectorAll("#lenses button")].map((b) => b.textContent + (b.classList.contains("on") ? "*" : "")).join() === "背面カメラ,背面超広角カメラ*"`));
+  await scene({ noface: true });
+  await click("start");
+  check("T3 「はじめる」で、左目に向ける案内を声で言う", await heard("start_L"), await said());
+
+  for (const [name, o, key] of [["絵の右にある目は「左に」", { cx: 1150, cy: 960 }, "left"], ["左にある目は「右に」", { cx: 290, cy: 960 }, "right"], ["下にある目は「下に」", { cx: 720, cy: 1600 }, "down"], ["上にある目は「上に」", { cx: 720, cy: 320 }, "up"]]) {
+    await scene({ noface: false, open: 0.3, ...o }); await forget();
+    check("T4 " + name, await heard(key), (await said()) + " / " + (await text("sub")));
+  }
+  await scene({ cx: 720, cy: 960, w: 200 }); await forget();
+  check("T5 遠い時は「近づけて」、撮らない", await heard("near") && (await st()).eyes.L === null, await said());
+  await scene({ w: 420, open: 0.1 }); await forget();
+  check("T6 閉じている時は「大きく開けて」、撮らない", await heard("open") && (await st()).eyes.L === null, await said());
+  await scene({ noface: true, open: 0.3, cx: 2000 }); await forget();   // 画面の外: 追っている目も見つからない
+  check("T7 顔が見つからない時は、そう言う", await heard("noface", 16000), (await said()) + " / " + (await text("sub")));
+
+  await scene({ noface: false, cx: 720 }); await forget();
+  const got = await until(`!!window.__eye().eyes.L`, 9000);
+  check("T8 条件がそろうと、左目を撮って、シャッター音と次の案内", got && /shutter,done_L/.test(await said()) && Math.abs((await st()).eyes.L - 420) <= 4 && (await st()).used === 3, JSON.stringify([await st(), await said()]));
+  check("T9 案内を言い終わるまで、右目は撮らない", (await st()).side === "R" && (await st()).eyes.R === null);
+  check("T10 続けて右目も撮れて、終わりの案内(カメラは撮り直しに備えて動いたまま)", await until(`!!window.__eye().eyes.R`, 15000) && await heard("done_all") && (await st()).camera && await ev(`document.getElementById("camera").hidden && !document.getElementById("retry").hidden && !document.getElementById("eyeR").hidden`), JSON.stringify([await st(), await said()]));
+  check("T11 スマホの幅で、横にはみ出さない", await ev(`document.documentElement.scrollWidth <= window.innerWidth`));
+  await shot("rear_eyes.png");
+  await ev(`window.__saved = []; Object.defineProperty(navigator, "canShare", { value: undefined, configurable: true }); HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); }; true`);
+  await click("saveL"); await click("saveR"); await sleep(1500);
+  check("T12 保存ボタンで、左右の区別がつく名前の PNG になる", await ev(`window.__saved.length === 2 && /^eye_left_\\d{8}_\\d{6}\\.png$/.test(window.__saved[0]) && /^eye_right_/.test(window.__saved[1])`), JSON.stringify(await ev("window.__saved")));
+  const tracks = await ev("window.__tracks.length");
+  await scene({ noface: true }); await forget();
+  await click("retry");
+  check("T13 撮り直しは、カメラを開き直さずに左目から、声で案内", await heard("start_L", 3000) && (await st()).side === "L" && (await st()).eyes.L === null && (await ev("window.__tracks.length")) === tracks, JSON.stringify(await st()));
+
+  // 近づけて顔が消える: 目を追い、目のモデルと比べられていなくても(閉じ気味だったので)撮れる
+  await open("?fake=1&iris=1");
+  await scene({ noface: false, open: 0.1, w: 320 });
+  await click("start"); await sleep(5000);
+  await scene({ noface: true, open: 0.3 });
+  await ev(`new Promise((done) => { let z = 1; const id = setInterval(() => { z = Math.min(1.3, z + 0.01); window.__scene.zoom = z; if (z >= 1.3) { clearInterval(id); done(); } }, 100); })`);
+  const near = await until(`!!window.__eye().eyes.L`, 9000);
+  check("T14 顔が映らないほど近づいても、目を追って撮れる", near && (await st()).fix === null && Math.abs((await st()).eyes.L - 416) <= 45, JSON.stringify([await st(), await text("sub"), await text("camInfo")]));
+
+  // 本物の顔の部品と目のモデルが読み込めて動くか(映像に顔はない)
   await open("");
-  check("T1 開くと背面カメラが始まり、超広角に切り替わる", await until(`window.__check().id === "ultra" && !document.getElementById("shoot").disabled`) && await ev(`window.__asked[0].facingMode.ideal === "environment" && window.__asked[1].deviceId.exact === "ultra" && window.__tracks[0].readyState === "ended"`), JSON.stringify([await st(), await ev("window.__asked")]));
-  await sleep(900);
-  const ultra = Number(((await text("focus")).match(/くっきりさ: (\d+)/) || [])[1]);
-  check("T2 くっきりさと、映像の大きさ、カメラの名前を出す", ultra > 100 && /1440 × 1920/.test(await text("info")) && /背面超広角/.test(await text("info")), (await text("focus")) + " / " + (await text("info")));
-  check("T3 背面の 2 つのカメラだけを選べて、今のものに印", await ev(`[...document.querySelectorAll("#lenses button")].map((b) => b.textContent + (b.classList.contains("on") ? "*" : "")).join() === "背面カメラ,背面超広角カメラ*"`));
-  const centre = await ev(`[...document.getElementById("crop").getContext("2d").getImageData(300, 300, 1, 1).data]`);
-  check("T4 中央を画素そのままで拡大する", centre[0] > 200 && centre[1] < 60, JSON.stringify(centre));
-  await ev(`document.querySelectorAll("#lenses button")[0].click(); true`);
-  await until(`window.__check().id === "wide" && !document.getElementById("shoot").disabled`); await sleep(900);
-  const wide = Number(((await text("focus")).match(/くっきりさ: (\d+)/) || [])[1]);
-  check("T5 カメラを切り替えると、前のカメラは止まり、ぼんやりした映像は数字が小さい", wide < ultra / 4 && await ev(`window.__tracks.filter((t) => t.readyState === "live").length === 1`), ultra + " → " + wide);
-  await ev(`document.querySelectorAll("#lenses button")[1].click(); true`);
-  await until(`window.__check().id === "ultra" && !document.getElementById("shoot").disabled`); await sleep(500);
-  await ev(`window.__SHOOT_MS = 2000; document.getElementById("shoot").click(); true`); await sleep(400);
-  check("T6 「5秒後に撮る」を押すと、残りの秒を出し、すぐには撮らない", /あと \d 秒/.test(await text("sub")) && (await st()).shot === null, await text("sub"));
-  check("T7 時間が来ると、映像の画素のまま撮れて、表示する", await until(`!!window.__check().shot`, 6000) && (await st()).shot.w === 1440 && (await st()).shot.h === 1920 && (await st()).shot.sharp > 100 && await ev(`!document.getElementById("result").hidden`), JSON.stringify(await st()));
-  check("T8 秒ごとの音と、撮った時の音を鳴らす", (await ev("window.__tones")) >= 3, String(await ev("window.__tones")));
-  check("T9 スマホの幅で、横にはみ出さない", await ev(`document.documentElement.scrollWidth <= window.innerWidth`));
-  await shot("rear_result.png");
-  await ev(`window.__saved = []; Object.defineProperty(navigator, "canShare", { value: undefined, configurable: true }); HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); }; document.getElementById("save").click(); true`); await sleep(1500);
-  check("T10 保存ボタンで JPEG になる", await ev(`window.__saved.length === 1 && /^closeup_\\d{8}_\\d{6}\\.jpg$/.test(window.__saved[0])`), JSON.stringify(await ev("window.__saved")));
-  await open("?deny=1");
-  check("T11 カメラが許可されない時は、知らせる", await until(`/許可されていません/.test(document.getElementById("sub").textContent)`, 5000), await text("sub"));
-  const real = errors.filter((e) => !/^(INFO:|[IW]\d{4} )/.test(e));
-  check("T12 画面のエラーがない", real.length === 0, real.join(" | "));
-  check("T13 外部への通信がない", [...hosts].every((h) => h === host), [...hosts].join(" "));
+  await click("start");
+  check("T15 本物の顔の部品が読み込めて、映像を調べる", await until(`/顔が見つかりません/.test(document.getElementById("sub").textContent)`, 30000), await text("sub"));
+  check("T16 本物の目のモデルも読み込まれる", await until(`window.__eye().iris`, 30000), await text("camInfo"));
+
+  await open("?fake=1&deny=1");
+  check("T17 カメラが許可されない時は、知らせる", await until(`/許可されていません/.test(document.getElementById("sub").textContent)`, 5000), await text("sub"));
+  const real = errors.filter((e) => !/^(INFO:|[IW]\d{4} )/.test(e) && !e.includes("odml.pa.googleapis.com"));
+  check("T18 画面のエラーがない", real.length === 0, real.join(" | "));
+  check("T19 外部への通信がない", [...hosts].every((h) => h === host), [...hosts].join(" "));
 } catch (e) {
   check("試験が最後まで進む", false, e.message);
 } finally {
