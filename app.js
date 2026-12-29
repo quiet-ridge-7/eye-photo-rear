@@ -8,7 +8,7 @@ import { refine } from "./contour.mjs";
 
 export const VERSION = "R6";
 // ★ 仮の値(実機で調整する)。接写なので、内側カメラより近くまで寄ってもらう
-const RULE = { ...JUDGE, minWidth: 0.18, near: 0.28, move: 0.15, waitNearMs: 700, waitFarMs: 2500, sharp: 0.9, open: 0.45 };
+const RULE = { ...JUDGE, minWidth: 0.18, near: 0.28, move: 0.15, waitNearMs: 700, waitFarMs: 2500, sharp: 0.9, open: 0.4 };
 const CUT_RETRIES = 2;   // 目の端が切れた時に撮り直す回数。それでも切れる時は、切れていると書いて残す
 const SAME = { width: 1, open: 0, x: 0, y: 0 };   // 目のモデルを顔の点と比べられなかった時は、そのまま使う
 

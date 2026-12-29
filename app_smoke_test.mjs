@@ -99,8 +99,8 @@ try {
   await scene({ noface: true, open: 0.5, cx: 2000 }); await forget();   // 画面の外: 追っている目も見つからない
   check("T7 顔が見つからない時は、そう言う", await heard("noface", 16000), (await said()) + " / " + (await text("sub")));
 
-  await scene({ noface: false, cx: 720, open: 0.4 }); await forget(); await sleep(3500);
-  check("T23 開き具合が 0.45 に届かない時は、撮らない", (await st()).eyes.L === null && !/shutter/.test(await said()), await said());
+  await scene({ noface: false, cx: 720, open: 0.36 }); await forget(); await sleep(3500);
+  check("T23 開き具合が 0.40 に届かない時は、撮らない", (await st()).eyes.L === null && !/shutter/.test(await said()), await said());
   await ev("window.__CUT_FAKE__ = 1; true");
   await scene({ open: 0.5 }); await forget();
   check("T24 目の端が切れていたら、残さずに、声で知らせて撮り直す", await heard("cut", 9000) && (await st()).eyes.L === null && (await st()).side === "L", JSON.stringify([await st(), await said()]));
